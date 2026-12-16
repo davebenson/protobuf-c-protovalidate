@@ -66,6 +66,14 @@ EXTRA_DIST += validate/google/protobuf/duration.proto validate/google/protobuf/t
 endif
 
 # ---- tests ----
+# the formats need nothing but the runtime
+check_PROGRAMS += t/validate/test-validate-formats
+TESTS += t/validate/test-validate-formats
+t_validate_test_validate_formats_SOURCES = t/validate/formats-test.c t/validate/format-cases.h
+t_validate_test_validate_formats_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) -I$(srcdir)/t -I$(srcdir)/t/validate
+t_validate_test_validate_formats_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS)
+
+# the rest need protoc, protoc-gen-c and the plugin
 if BUILD_TESTS
 EXTRA_DIST += tools/gen-format-cases.py t/validate/wkt.proto t/validate/wkt-test.c t/validate/formats-test.c t/validate/format-cases.h validate/google/protobuf/any.proto t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto \
 	t/validate/bad-predefined.proto t/validate/bad-regex.proto t/validate/bad-cel.proto t/validate/bad-mismatch.proto \
@@ -73,8 +81,8 @@ EXTRA_DIST += tools/gen-format-cases.py t/validate/wkt.proto t/validate/wkt-test
 	t/validate/grpc-test.c t/test-assert.h t/free-port.h t/loop-backend.h t/loop-backend-poll.c \
 	t/stream-helpers.h
 
-check_PROGRAMS += t/validate/test-validate t/validate/test-validate-formats t/validate/test-validate-wkt
-TESTS += t/validate/test-validate t/validate/test-validate-formats t/validate/test-validate-wkt t/validate/plugin-errors.test
+check_PROGRAMS += t/validate/test-validate t/validate/test-validate-wkt
+TESTS += t/validate/test-validate t/validate/test-validate-wkt t/validate/plugin-errors.test
 t_validate_test_validate_wkt_SOURCES = t/validate/wkt-test.c validate/google/protobuf/any.pb-c.c \
 	validate/google/protobuf/duration.pb-c.c validate/google/protobuf/timestamp.pb-c.c \
 	validate/google/protobuf/field_mask.pb-c.c
@@ -82,9 +90,6 @@ nodist_t_validate_test_validate_wkt_SOURCES = t/validate/wkt.pb-c.c t/validate/w
 	t/validate/wkt.pb-c.h t/validate/wkt.validate.pb-c.h
 t_validate_test_validate_wkt_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) -I$(srcdir)/t -I$(builddir)/t/validate
 t_validate_test_validate_wkt_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS)
-t_validate_test_validate_formats_SOURCES = t/validate/formats-test.c t/validate/format-cases.h
-t_validate_test_validate_formats_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) -I$(srcdir)/t -I$(srcdir)/t/validate
-t_validate_test_validate_formats_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS)
 t_validate_test_validate_SOURCES = t/validate/validate-test.c
 nodist_t_validate_test_validate_SOURCES = t/validate/rules.pb-c.c t/validate/rules2.pb-c.c t/validate/rules3.pb-c.c \
 	t/validate/rules.validate.pb-c.c t/validate/rules2.validate.pb-c.c t/validate/rules3.validate.pb-c.c \

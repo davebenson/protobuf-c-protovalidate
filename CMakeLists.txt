@@ -124,10 +124,19 @@ if(PROTOBUF_C_HAS_FEATURES)
 endif()
 
 # ---- tests ----
+# the formats need nothing but the runtime
+if(BUILD_TESTS)
+  enable_testing()
+  add_executable(test-validate-formats t/validate/formats-test.c)
+  target_include_directories(test-validate-formats PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/t)
+  target_link_libraries(test-validate-formats protobuf-c-validate)
+  add_test(NAME validate-formats COMMAND test-validate-formats)
+  set_tests_properties(validate-formats PROPERTIES TIMEOUT 60)
+endif()
+# the rest need protoc, protoc-gen-c and the plugin
 if(BUILD_TESTS AND TARGET protoc-gen-c-validate)
   find_program(PROTOC protoc REQUIRED)
   find_program(PROTOC_GEN_C protoc-gen-c REQUIRED)
-  enable_testing()
   set(VT ${CMAKE_CURRENT_BINARY_DIR}/t/validate)
   file(MAKE_DIRECTORY ${VT})
   set(VGEN)
@@ -162,15 +171,11 @@ if(BUILD_TESTS AND TARGET protoc-gen-c-validate)
     ${CMAKE_CURRENT_SOURCE_DIR}/t ${CMAKE_CURRENT_SOURCE_DIR}/validate ${VT})
   target_link_libraries(test-validate-wkt protobuf-c-validate)
   add_test(NAME validate-wkt COMMAND test-validate-wkt)
-  add_executable(test-validate-formats t/validate/formats-test.c)
-  target_include_directories(test-validate-formats PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/t)
-  target_link_libraries(test-validate-formats protobuf-c-validate)
-  add_test(NAME validate-formats COMMAND test-validate-formats)
   add_test(NAME validate COMMAND test-validate)
   add_test(NAME validate-plugin COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/t/validate/plugin-errors.sh
            ${PROTOC} ${PROTOC_GEN_C} $<TARGET_FILE:protoc-gen-c-validate> ${CMAKE_CURRENT_SOURCE_DIR}
            $<IF:$<BOOL:${PCRE2_FOUND}>,pcre2,>)
-  set_tests_properties(validate validate-formats validate-wkt validate-plugin PROPERTIES TIMEOUT 60)
+  set_tests_properties(validate validate-wkt validate-plugin PROPERTIES TIMEOUT 60)
 
   # a service whose messages have rules: the validators of a server and a client
   if(TARGET protobuf-c-grpc-validate)
