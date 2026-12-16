@@ -1,0 +1,18 @@
+// proto2: presence by has_ and by pointers, defaults, required.
+syntax = "proto2";
+
+package celtest2;
+
+message Inner2 {
+  optional int32 a = 1;
+}
+
+message P {
+  optional int32 a = 1;
+  optional string s = 2 [default = "dflt"];
+  required int32 r = 3;
+  optional Inner2 inner = 4;
+  optional bytes b = 5;
+  optional int32 n = 6 [default = 7];
+  repeated int32 list = 7;
+}

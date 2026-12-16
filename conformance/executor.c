@@ -212,14 +212,28 @@ rule_path_of(const char *path)
 		char *dot = strchr(p, '.');
 		const ProtobufCFieldDescriptor *f;
 
+		char *bracket;
+		long index = -1;
+
 		if (dot != NULL)
 			*dot = 0;
+		/* `cel[2]`: the field, and the item of it */
+		bracket = strchr(p, '[');
+		if (bracket != NULL) {
+			*bracket = 0;
+			index = strtol(bracket + 1, NULL, 10);
+		}
 		f = find_field(d, p);
 		if (f == NULL) {
 			fprintf(stderr, "executor: no rule field %s in %s\n", p, d->name);
 			break;
 		}
-		els[n++] = new_element(f);
+		els[n] = new_element(f);
+		if (index >= 0) {
+			els[n]->subscript_case = BUF__VALIDATE__FIELD_PATH_ELEMENT__SUBSCRIPT_INDEX;
+			els[n]->index = (uint64_t) index;
+		}
+		n++;
 		d = f->type == PROTOBUF_C_TYPE_MESSAGE ? f->descriptor : NULL;
 		if (dot == NULL)
 			break;

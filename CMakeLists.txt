@@ -57,7 +57,7 @@ endfunction()
 # ---- the runtime ----
 add_library(protobuf-c-validate protobuf-c-validate/protobuf-c-validate.c
   protobuf-c-validate/protobuf-c-validate-formats.c protobuf-c-validate/protobuf-c-validate-pattern.c
-  cel/cel-parse.c cel/cel-print.c cel/cel-eval.c cel/cel-message.c)
+  cel/cel-parse.c cel/cel-print.c cel/cel-eval.c cel/cel-message.c cel/cel-rule.c)
 # (generated code of a file that imports validate.proto includes descriptor.pb-c.h: installed
 # here, in include/protobuf-c-validate/google/protobuf, next to validate.pb-c.h's own)
 target_include_directories(protobuf-c-validate PUBLIC
@@ -73,7 +73,7 @@ set_target_properties(protobuf-c-validate PROPERTIES VERSION ${PROJECT_VERSION} 
 install(TARGETS protobuf-c-validate
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES protobuf-c-validate/protobuf-c-validate.h cel/cel.h
+install(FILES protobuf-c-validate/protobuf-c-validate.h protobuf-c-validate/cel.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/protobuf-c-validate)
 pv_pc(protobuf-c-validate)
 
@@ -101,9 +101,10 @@ if(PROTOBUF_C_HAS_FEATURES)
     validate/google/protobuf/descriptor.pb-c.c
     validate/google/protobuf/duration.pb-c.c validate/google/protobuf/timestamp.pb-c.c
     validate/google/protobuf/field_mask.pb-c.c)
-  target_include_directories(protoc-gen-c-validate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/validate)
+  target_include_directories(protoc-gen-c-validate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/validate ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_options(protoc-gen-c-validate PRIVATE -Wall -Wextra)
-  target_link_libraries(protoc-gen-c-validate PkgConfig::PROTOBUF_C m)
+  # (it parses the CEL of the rules, to say if one is wrong: the parser is in the runtime)
+  target_link_libraries(protoc-gen-c-validate protobuf-c-validate PkgConfig::PROTOBUF_C m)
   if(PCRE2_FOUND)
     target_compile_definitions(protoc-gen-c-validate PRIVATE PROTOBUF_C_VALIDATE_HAVE_PCRE2=1)
     target_link_libraries(protoc-gen-c-validate PkgConfig::PCRE2)
@@ -173,6 +174,22 @@ if(BUILD_TESTS AND TARGET protoc-gen-c-validate)
             -I${CMAKE_CURRENT_SOURCE_DIR}/t/validate -I${CMAKE_CURRENT_SOURCE_DIR}/validate
             --c_out=${VT} --c-validate_out=${VT} wkt.proto
     DEPENDS t/validate/wkt.proto validate/buf/validate/validate.proto protoc-gen-c-validate)
+  # CEL on messages
+  set(VCEL ${VT}/types.pb-c.c ${VT}/types.pb-c.h ${VT}/types2.pb-c.c ${VT}/types2.pb-c.h)
+  add_custom_command(
+    OUTPUT ${VCEL}
+    COMMAND ${PROTOC} --plugin=protoc-gen-c=${PROTOC_GEN_C}
+            -I${CMAKE_CURRENT_SOURCE_DIR}/t/cel -I${CMAKE_CURRENT_SOURCE_DIR}/validate
+            --c_out=${VT} types.proto types2.proto
+    DEPENDS t/cel/types.proto t/cel/types2.proto)
+  add_executable(test-cel-message t/cel/message-test.c ${VCEL}
+    validate/google/protobuf/duration.pb-c.c validate/google/protobuf/timestamp.pb-c.c
+    validate/google/protobuf/wrappers.pb-c.c)
+  target_include_directories(test-cel-message PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/t ${CMAKE_CURRENT_SOURCE_DIR}/validate ${VT})
+  target_link_libraries(test-cel-message protobuf-c-validate m)
+  add_test(NAME cel-message COMMAND test-cel-message)
+  set_tests_properties(cel-message PROPERTIES TIMEOUT 60)
   add_executable(test-validate-wkt t/validate/wkt-test.c ${VWKT}
     validate/google/protobuf/any.pb-c.c validate/google/protobuf/duration.pb-c.c
     validate/google/protobuf/timestamp.pb-c.c validate/google/protobuf/field_mask.pb-c.c)

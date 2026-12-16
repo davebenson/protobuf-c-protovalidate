@@ -2145,3 +2145,34 @@ protobuf_c_cel_eval_to_string(const ProtobufCCelProgram *program)
 	cel_arena_free(&a);
 	return s;
 }
+
+static Value
+ctx_message(CelCtx *c, const ProtobufCMessage *m)
+{
+	return cel_message_to_value(c, m);
+}
+
+char *
+protobuf_c_cel_eval_message_to_string(const ProtobufCCelProgram *program, const ProtobufCMessage *message)
+{
+	CelArena a = { 0 };
+	CelCtx c;
+	CelVar globals[3];
+	Value r;
+	char *s;
+	struct timespec ts;
+
+	memset(&c, 0, sizeof c);
+	memset(globals, 0, sizeof globals);
+	clock_gettime(CLOCK_REALTIME, &ts);
+	c.a = &a;
+	c.globals = globals;
+	globals[0].name = "now";
+	globals[0].v = v_time(V_TIMESTAMP, ts.tv_sec, (int32_t) ts.tv_nsec);
+	globals[1].name = "this";
+	globals[1].v = ctx_message(&c, message);
+	r = cel_eval(&c, program->root);
+	s = cel_value_debug(&r);
+	cel_arena_free(&a);
+	return s;
+}

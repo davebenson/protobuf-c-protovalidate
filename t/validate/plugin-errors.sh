@@ -28,7 +28,7 @@ expect_fail "" bad-predefined.proto "CEL rules"
 expect_ok "skip_cel" bad-predefined.proto
 grep -q "ignored" "$tmp/err" || { echo "FAIL: no warning for the skipped rule"; fail=1; }
 [ "$pcre2" = pcre2 ] && expect_fail "" bad-regex.proto "invalid regular expression"
-expect_fail "" bad-cel.proto "CEL rules"
+expect_fail "" bad-cel.proto "is not valid"
 expect_ok "skip_cel" bad-cel.proto
 expect_fail "" bad-mismatch.proto "not a string"
 expect_fail "frobnicate" rules.proto "unknown parameter"

@@ -10,7 +10,7 @@
 
 #include <protobuf-c/protobuf-c.h>
 
-#include "cel.h"
+#include "../protobuf-c-validate/cel.h"
 #include "../protobuf-c-validate/protobuf-c-validate.h"
 
 /* ---- memory: everything of a parse, or of an evaluation, is freed together ---- */
@@ -131,6 +131,9 @@ Value cel_eval(CelCtx *c, const Node *n);
 Value cel_error(CelCtx *c, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 char *cel_value_debug(const Value *v);
 
+/* a message as a value (a Duration is a duration, a wrapper is what it wraps), the value of one of its fields */
+Value cel_message_to_value(CelCtx *c, const ProtobufCMessage *m);
+Value cel_field_value(CelCtx *c, const ProtobufCMessage *m, const ProtobufCFieldDescriptor *fd);
 /* messages: what a field of one is (cel-message.c). With `test_only`, a bool: is it set? */
 Value cel_message_select(CelCtx *c, const ProtobufCMessage *m, const char *field, int test_only);
 

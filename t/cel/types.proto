@@ -1,0 +1,51 @@
+// Messages for the tests of CEL on messages: every kind of field.
+syntax = "proto3";
+
+package celtest;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
+
+enum Color {
+  RED = 0;
+  GREEN = 1;
+  BLUE = 2;
+}
+
+message Inner {
+  int32 a = 1;
+  string b = 2;
+}
+
+message M {
+  int32 i32 = 1;
+  int64 i64 = 2;
+  uint32 u32 = 3;
+  uint64 u64 = 4;
+  sint32 s32 = 5;
+  fixed64 f64 = 6;
+  sfixed32 sf32 = 7;
+  float f = 8;
+  double d = 9;
+  bool flag = 10;
+  string s = 11;
+  bytes b = 12;
+  Color color = 13;
+  Inner inner = 14;
+  repeated int32 nums = 15;
+  repeated string strs = 16;
+  repeated Inner inners = 17;
+  map<string, int32> counts = 18;
+  map<int32, Inner> by_id = 19;
+  oneof choice {
+    string name = 20;
+    int32 number = 21;
+  }
+  optional int32 opt = 22;
+  google.protobuf.Duration dur = 23;
+  google.protobuf.Timestamp ts = 24;
+  google.protobuf.Int32Value wrapped = 25;
+  google.protobuf.StringValue wstr = 26;
+  repeated Color colors = 27;
+}

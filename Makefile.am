@@ -23,12 +23,12 @@ endif
 lib_LTLIBRARIES += libprotobuf-c-validate.la
 libprotobuf_c_validate_la_SOURCES = protobuf-c-validate/protobuf-c-validate.c \
 	protobuf-c-validate/protobuf-c-validate-formats.c protobuf-c-validate/protobuf-c-validate-pattern.c \
-	cel/cel-parse.c cel/cel-print.c cel/cel-eval.c cel/cel-message.c cel/cel-internal.h
+	cel/cel-parse.c cel/cel-print.c cel/cel-eval.c cel/cel-message.c cel/cel-rule.c cel/cel-internal.h
 libprotobuf_c_validate_la_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) $(PCRE2_DEFS)
 libprotobuf_c_validate_la_LIBADD = $(PROTOBUF_C_LIBS) $(PCRE2_LIBS)
 libprotobuf_c_validate_la_LDFLAGS = -version-info 0:0:0 -no-undefined
 validateincludedir = $(includedir)/protobuf-c-validate
-validateinclude_HEADERS = protobuf-c-validate/protobuf-c-validate.h cel/cel.h
+validateinclude_HEADERS = protobuf-c-validate/protobuf-c-validate.h protobuf-c-validate/cel.h
 pkgconfig_DATA += libprotobuf-c-validate.pc
 
 # ---- validators for a protobuf-c-grpc server or client ----
@@ -55,7 +55,7 @@ protoc_gen_c_validate_SOURCES = validate/protoc-gen-c-validate.c \
 	validate/google/protobuf/duration.pb-c.h validate/google/protobuf/timestamp.pb-c.h \
 	validate/google/protobuf/field_mask.pb-c.h
 protoc_gen_c_validate_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) $(PCRE2_DEFS)
-protoc_gen_c_validate_LDADD = $(PROTOBUF_C_LIBS) $(PCRE2_LIBS) -lm
+protoc_gen_c_validate_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS) $(PCRE2_LIBS) -lm
 validateprotodir = $(datadir)/protobuf-c-protovalidate/proto/buf/validate
 dist_validateproto_DATA = validate/buf/validate/validate.proto
 validatepbcdir = $(includedir)/buf/validate
@@ -82,14 +82,23 @@ t_validate_test_validate_formats_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_
 
 # the rest need protoc, protoc-gen-c and the plugin
 if BUILD_TESTS
-EXTRA_DIST += tools/gen-format-cases.py t/cel/parse-test.c t/cel/eval-test.c t/validate/wkt.proto t/validate/wkt-test.c t/validate/formats-test.c t/validate/format-cases.h validate/google/protobuf/any.proto t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto \
+EXTRA_DIST += tools/gen-format-cases.py t/cel/parse-test.c t/cel/eval-test.c t/cel/message-test.c t/cel/types.proto t/cel/types2.proto validate/google/protobuf/wrappers.proto t/validate/wkt.proto t/validate/wkt-test.c t/validate/formats-test.c t/validate/format-cases.h validate/google/protobuf/any.proto t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto \
 	t/validate/bad-predefined.proto t/validate/bad-regex.proto t/validate/bad-cel.proto t/validate/bad-mismatch.proto \
 	t/validate/plugin-errors.sh t/validate/validate-test.c t/validate/checker.proto \
 	t/validate/grpc-test.c t/test-assert.h t/free-port.h t/loop-backend.h t/loop-backend-poll.c \
 	t/stream-helpers.h
 
-check_PROGRAMS += t/validate/test-validate t/validate/test-validate-wkt
-TESTS += t/validate/test-validate t/validate/test-validate-wkt t/validate/plugin-errors.test
+check_PROGRAMS += t/validate/test-validate t/validate/test-validate-wkt t/cel/test-cel-message
+TESTS += t/validate/test-validate t/validate/test-validate-wkt t/cel/test-cel-message t/validate/plugin-errors.test
+t_cel_test_cel_message_SOURCES = t/cel/message-test.c validate/google/protobuf/duration.pb-c.c \
+	validate/google/protobuf/timestamp.pb-c.c validate/google/protobuf/wrappers.pb-c.c
+nodist_t_cel_test_cel_message_SOURCES = t/cel/types.pb-c.c t/cel/types2.pb-c.c t/cel/types.pb-c.h t/cel/types2.pb-c.h
+t_cel_test_cel_message_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) -I$(srcdir)/t -I$(builddir)/t/cel
+t_cel_test_cel_message_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS) -lm
+BUILT_SOURCES += t/cel/types.stamp
+CLEANFILES += t/cel/types.stamp t/cel/types.pb-c.c t/cel/types.pb-c.h t/cel/types2.pb-c.c t/cel/types2.pb-c.h
+t/cel/types.stamp: t/cel/types.proto t/cel/types2.proto
+	$(AM_V_GEN)$(MKDIR_P) t/cel && $(PROTOC) --plugin=protoc-gen-c=$(PROTOC_GEN_C) -I$(top_srcdir)/t/cel -I$(top_srcdir)/validate --c_out=t/cel types.proto types2.proto && touch $@
 t_validate_test_validate_wkt_SOURCES = t/validate/wkt-test.c validate/google/protobuf/any.pb-c.c \
 	validate/google/protobuf/duration.pb-c.c validate/google/protobuf/timestamp.pb-c.c \
 	validate/google/protobuf/field_mask.pb-c.c

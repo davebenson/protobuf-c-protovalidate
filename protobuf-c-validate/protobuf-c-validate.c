@@ -91,7 +91,8 @@ protobuf_c_validation_out_of_memory(const ProtobufCValidation *v)
 int
 protobuf_c_validation_stopped(const ProtobufCValidation *v)
 {
-	return (v->flags & PROTOBUF_C_VALIDATION_FAIL_FAST) != 0 && (v->n > 0 || v->error != NULL);
+	/* an error of the check ends it, however many violations are wanted */
+	return v->error != NULL || ((v->flags & PROTOBUF_C_VALIDATION_FAIL_FAST) != 0 && v->n > 0);
 }
 
 void
@@ -523,8 +524,8 @@ protobuf_c_validate_set_now(void (*now)(int64_t *seconds, int32_t *nanos))
 	now_fn = now;
 }
 
-static void
-current_time(int64_t *s, int32_t *n)
+void
+protobuf_c_validate_now(int64_t *s, int32_t *n)
 {
 	struct timespec ts;
 
@@ -543,7 +544,7 @@ protobuf_c_validate_cmp_now(int64_t seconds, int32_t nanos)
 	int64_t s;
 	int32_t n;
 
-	current_time(&s, &n);
+	protobuf_c_validate_now(&s, &n);
 	return protobuf_c_validate_cmp_time(seconds, nanos, s, n);
 }
 
@@ -553,7 +554,7 @@ protobuf_c_validate_time_within(int64_t seconds, int32_t nanos, int64_t within_s
 	int64_t s, ds;
 	int32_t n, dn;
 
-	current_time(&s, &n);
+	protobuf_c_validate_now(&s, &n);
 	ds = seconds - s;
 	dn = nanos - n;
 	if (dn < 0) {

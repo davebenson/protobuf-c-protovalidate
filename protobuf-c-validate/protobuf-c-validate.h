@@ -239,6 +239,8 @@ int protobuf_c_validate_cmp_time(int64_t s1, int32_t n1, int64_t s2, int32_t n2)
 int protobuf_c_validate_cmp_now(int64_t seconds, int32_t nanos);
 /** Is the timestamp within `within` (seconds, nanos) of now, either way? */
 int protobuf_c_validate_time_within(int64_t seconds, int32_t nanos, int64_t within_s, int32_t within_n);
+/** The time now, by the clock that the rules read. */
+void protobuf_c_validate_now(int64_t *seconds, int32_t *nanos);
 /** Replace the clock that `lt_now`, `gt_now` and `within` read, for tests (NULL: the system's). */
 void protobuf_c_validate_set_now(void (*now)(int64_t *seconds, int32_t *nanos));
 /** Are the two lists of strings the same? */

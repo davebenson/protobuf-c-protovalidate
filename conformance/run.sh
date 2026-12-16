@@ -44,7 +44,7 @@ done
 ok=$(echo $files | tr ' ' ';')
 for f in $files; do
 	(cd "$src" && $PROTOC $common --c_out="$out" \
-		--c-validate_out="skip_cel,skip_unsupported,broken_as_errors,validated=$ok:$out" "$f") 2>>"$work/gen.log"
+		--c-validate_out="broken_as_errors,validated=$ok:$out" "$f") 2>>"$work/gen.log"
 done
 
 # the executor: the cases' code, a table of their descriptors and validators, the runtime
@@ -61,7 +61,7 @@ pbclibs="$(pkg-config --libs libprotobuf-c) $pcre_libs"
 for l in $pbclibs; do case $l in -L*) pbclibs="$pbclibs -Wl,-rpath,${l#-L}";; esac; done
 $CC -O1 -w -I"$here" -I"$out" -I"$top/validate" -I"$top" $(pkg-config --cflags libprotobuf-c) $pcre_cflags \
 	"$here/executor.c" "$work/table.c" $srcs "$top/validate/buf/validate/validate.pb-c.c" \
-	"$top/validate/google/protobuf/descriptor.pb-c.c" "$top/protobuf-c-validate/protobuf-c-validate.c" "$top/protobuf-c-validate/protobuf-c-validate-formats.c" "$top/protobuf-c-validate/protobuf-c-validate-pattern.c" \
+	"$top/validate/google/protobuf/descriptor.pb-c.c" "$top/protobuf-c-validate/protobuf-c-validate.c" "$top/protobuf-c-validate/protobuf-c-validate-formats.c" "$top/protobuf-c-validate/protobuf-c-validate-pattern.c" "$top"/cel/cel-parse.c "$top"/cel/cel-print.c "$top"/cel/cel-eval.c "$top"/cel/cel-message.c "$top"/cel/cel-rule.c \
 	$pbclibs -lm -o "$work/executor"
 
 python3 "$here/classify.py" "$HARNESS" "$work/executor"

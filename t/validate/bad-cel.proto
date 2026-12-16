@@ -4,7 +4,7 @@ import "buf/validate/validate.proto";
 
 message M {
   option (buf.validate.message).cel = {
-    id: "m.positive", message: "must be positive", expression: "this.n > 0"
+    id: "m.positive", message: "must be positive", expression: "this.n >"
   };
   int32 n = 1;
 }

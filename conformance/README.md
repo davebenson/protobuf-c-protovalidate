@@ -11,7 +11,7 @@ conformance/run.sh protovalidate /tmp/conformance      # needs Go, protoc, proto
 # or, with CMake:  cmake -DPROTOVALIDATE_DIR=$PWD/protovalidate ... && ctest -R conformance
 ```
 
-`run.sh` builds the harness, generates C and validators (`skip_cel,skip_unsupported,broken_as_errors`)
+`run.sh` builds the harness, generates C and validators (`broken_as_errors`)
 for all the case protos, builds `executor.c` with them (`gen-table.sh` makes the table of their
 descriptors and validators; the executor is not generic: it finds a case's type in that table, unpacks
 it, and calls the generated validator), runs the harness, and sorts the failures by cause

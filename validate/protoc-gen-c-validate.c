@@ -31,6 +31,7 @@
 #include "google/protobuf/compiler/plugin.pb-c.h"
 #include "google/protobuf/descriptor.pb-c.h"
 #include "buf/validate/validate.pb-c.h"
+#include "protobuf-c-validate/cel.h"
 
 typedef Google__Protobuf__FileDescriptorProto FileDesc;
 typedef Google__Protobuf__DescriptorProto MsgDesc;
@@ -977,6 +978,77 @@ emit_fail(Str *o, int n, const char *rule_id, const char *message)
 	free(rp);
 	P(o, n, "if (protobuf_c_validation_stopped(v)) return -1;");
 	free(lit);
+}
+
+/* ---- CEL rules ---- */
+
+typedef struct {
+	int kind;			/* 0: the message, 1: a field, 2: an element of a list or map */
+	unsigned number;		/* the field */
+	const char *part;		/* kind 2: PROTOBUF_C_CEL_ITEM, _KEY or _VALUE */
+} CelTarget;
+
+static int cel_counter;
+static CelTarget cel_element;		/* what `this` is in the rules of the items, keys or values being generated */
+
+/* Generate the calls of CEL rules: `cel` (id, message, expression) and `cel_expression` (the expression is the id).
+ * An expression that does not parse is an error here, not when the rule is first used. */
+static void
+emit_cel_rules(Str *o, int ind, const char *where, const CelTarget *t, Buf__Validate__Rule *const *cel, size_t n_cel,
+	       char *const *exprs, size_t n_exprs)
+{
+	size_t i;
+
+	if (n_cel == 0 && n_exprs == 0)
+		return;
+	if (skip_cel) {
+		warn("%s: CEL rules are not supported: ignored", where);
+		return;
+	}
+	for (i = 0; i < n_cel + n_exprs; i++) {
+		const char *id, *message, *expression;
+		char path[64], err[300], call[256];
+		ProtobufCCelProgram *prog;
+		char *lid, *lmsg, *lexpr, *lpath;
+
+		if (i < n_cel) {
+			id = cel[i]->id != NULL ? cel[i]->id : "";
+			message = cel[i]->message != NULL ? cel[i]->message : "";
+			expression = cel[i]->expression != NULL ? cel[i]->expression : "";
+			snprintf(path, sizeof path, "%scel[%zu]", rule_prefix, i);
+		} else {
+			expression = exprs[i - n_cel];
+			id = expression;
+			message = "";
+			snprintf(path, sizeof path, "%scel_expression[%zu]", rule_prefix, i - n_cel);
+		}
+		prog = protobuf_c_cel_compile(expression, err, sizeof err);
+		if (prog == NULL)
+			die("%s: the CEL expression `%s` is not valid: %s", where, expression, err);
+		protobuf_c_cel_program_free(prog);
+		/* a message's rule has no path: it is not the rule of a field */
+		if (t->kind == 0)
+			path[0] = 0;
+		if (t->kind == 0)
+			snprintf(call, sizeof call, "protobuf_c_validate_cel_message(v, &cel, m)");
+		else if (t->kind == 1)
+			snprintf(call, sizeof call, "protobuf_c_validate_cel_field(v, &cel, m, %u)", t->number);
+		else
+			snprintf(call, sizeof call, "protobuf_c_validate_cel_item(v, &cel, m, %u, i, %s)", t->number, t->part);
+		lid = c_literal(id, strlen(id));
+		lmsg = c_literal(message, strlen(message));
+		lexpr = c_literal(expression, strlen(expression));
+		lpath = c_literal(path, strlen(path));
+		P(o, ind, "{");
+		P(o, ind + 1, "static ProtobufCCelRule cel = PROTOBUF_C_CEL_RULE_INIT(%s, %s, %s, %s);", lid, lmsg, lexpr, lpath);
+		P(o, ind + 1, "if (%s != 0) {", call);
+		P(o, ind + 2, "if (protobuf_c_validation_error(v) != NULL) return -1;");
+		P(o, ind + 2, "if (protobuf_c_validation_stopped(v)) return -1;");
+		P(o, ind + 1, "}");
+		P(o, ind, "}");
+		free(lid); free(lmsg); free(lexpr); free(lpath);
+		cel_counter++;
+	}
 }
 
 typedef struct {
@@ -2032,8 +2104,6 @@ emit_scalar_check(Str *o, int ind, const Field *fld, const Value *val, const Fie
 {
 	NumRules nr;
 
-	if (r->n_cel > 0 || r->n_cel_expression > 0)
-		cel_unsupported(fld->msg->full_name);
 	switch (r->type_case) {
 	case BUF__VALIDATE__FIELD_RULES__TYPE__NOT_SET:
 	case BUF__VALIDATE__FIELD_RULES__TYPE_REPEATED:
@@ -2189,6 +2259,8 @@ emit_value(Str *o, int ind, const Field *fld, const Value *val, const FieldRules
 static void
 emit_value_checks(Str *o, int ind, const Field *fld, const Value *val, const FieldRules *r)
 {
+	if (r != NULL && cel_element.kind == 2)
+		emit_cel_rules(o, ind, fld->msg->full_name, &cel_element, r->cel, r->n_cel, r->cel_expression, r->n_cel_expression);
 	if (r != NULL && val->type == T_MESSAGE && val->msg != NULL && wrapper_type(val->msg) != 0 &&
 	    r->type_case != BUF__VALIDATE__FIELD_RULES__TYPE__NOT_SET) {
 		/* the rules of a wrapper (google.protobuf.Int32Value...) are those of its `value` */
@@ -2301,7 +2373,7 @@ emit_field(Str *o, const Field *fld)
 
 	if (ignore_always(r))
 		return;
-	if (r != NULL && (r->n_cel > 0 || r->n_cel_expression > 0 || rules_have_extensions(r)))
+	if (r != NULL && rules_have_extensions(r))
 		cel_unsupported(fld->msg->full_name);
 	/* a message that has a validator is descended into even without rules */
 	if (!rules_have_checks(r) &&
@@ -2396,7 +2468,11 @@ emit_field(Str *o, const Field *fld)
 				P(o, ind + 1, "for (i = 0; i < m->n_%s; i++) {", fld->cname);
 				P(o, ind + 2, "protobuf_c_validation_frame_index(&item, i);");
 				rule_prefix = "repeated.items.";
+				cel_element.kind = 2;
+				cel_element.number = (unsigned) fld->number;
+				cel_element.part = "PROTOBUF_C_CEL_ITEM";
 				emit_value(o, ind + 2, fld, &val, items, 1);
+				cel_element.kind = 0;
 				rule_prefix = "";
 				P(o, ind + 1, "}");
 				P(o, ind + 1, "protobuf_c_validation_leave(v, &item);");
@@ -2448,12 +2524,20 @@ emit_field(Str *o, const Field *fld)
 				if (mr != NULL && mr->keys != NULL) {
 					P(o, ind + 2, "protobuf_c_validation_set_for_key(v, 1);");
 					rule_prefix = "map.keys.";
+					cel_element.kind = 2;
+					cel_element.number = (unsigned) fld->number;
+					cel_element.part = "PROTOBUF_C_CEL_KEY";
 					emit_value(o, ind + 2, fld, &kv, mr->keys, 1);
+					cel_element.kind = 0;
 					rule_prefix = "";
 					P(o, ind + 2, "protobuf_c_validation_set_for_key(v, 0);");
 				}
 				rule_prefix = "map.values.";
+				cel_element.kind = 2;
+				cel_element.number = (unsigned) fld->number;
+				cel_element.part = "PROTOBUF_C_CEL_VALUE";
 				emit_value(o, ind + 2, fld, &vv, mr != NULL ? mr->values : NULL, 1);
+				cel_element.kind = 0;
 				rule_prefix = "";
 				P(o, ind + 1, "}");
 				P(o, ind + 1, "protobuf_c_validation_leave(v, &item);");
@@ -2473,6 +2557,14 @@ emit_field(Str *o, const Field *fld)
 			emit_value(o, ind, fld, &val, r, 0);
 			break;
 		}
+		}
+		if (r != NULL) {
+			CelTarget t;
+
+			t.kind = 1;
+			t.number = (unsigned) fld->number;
+			t.part = NULL;
+			emit_cel_rules(o, ind, fld->msg->full_name, &t, r->cel, r->n_cel, r->cel_expression, r->n_cel_expression);
 		}
 		ind--;
 		P(o, ind, "}");
@@ -2684,8 +2776,6 @@ emit_message(Str *o, Msg *m)
 	Field *f = fields_of(m, &n);
 	Buf__Validate__MessageRules *mr = message_rules_of(m->d);
 
-	if (mr != NULL && (mr->n_cel > 0 || mr->n_cel_expression > 0))
-		cel_unsupported(m->full_name);
 	/* `f` is the frame of this call, on its caller's stack: the name that it holds is the field being
 	 * checked. It is the wrapper's that puts it on the list of frames, and takes it off, however this
 	 * function returns. */
@@ -2699,6 +2789,15 @@ emit_message(Str *o, Msg *m)
 	emit_message_oneof_rules(o, m, f, n, mr);
 	for (i = 0; i < n; i++)
 		emit_field(o, &f[i]);
+	if (mr != NULL && (mr->n_cel > 0 || mr->n_cel_expression > 0)) {
+		CelTarget t;
+
+		t.kind = 0;
+		t.number = 0;
+		t.part = NULL;
+		P(o, 1, "protobuf_c_validation_frame_name(f, NULL);		/* the rules of the message itself */");
+		emit_cel_rules(o, 1, m->full_name, &t, mr->cel, mr->n_cel, mr->cel_expression, mr->n_cel_expression);
+	}
 	for (k = 0; k < m->d->n_oneof_decl; k++) {
 		Buf__Validate__OneofRules *orr = oneof_rules_of(m->d->oneof_decl[k]);
 		char *l;
@@ -2871,6 +2970,7 @@ generate_file(FileDesc *file, FileDesc **all, size_t n_all,
 	P(&c, 0, "#include <stdint.h>");
 	P(&c, 0, "#include <string.h>");
 	P(&c, 0, "");
+	P(&c, 0, "#include <protobuf-c-validate/cel.h>");
 	P(&c, 0, "#include \"%s.validate.pb-c.h\"", slash != NULL ? slash + 1 : base);
 	P(&c, 0, "");
 	for_each_validatable(file, body_fn, &c);

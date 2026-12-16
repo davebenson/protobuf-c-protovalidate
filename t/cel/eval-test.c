@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cel/cel.h"
+#include "protobuf-c-validate/cel.h"
 
 static int failures;
 
