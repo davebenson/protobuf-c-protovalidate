@@ -27,6 +27,8 @@ Makefile.in
 /t/cel/types*.pb-c.[ch]
 /t/cel/types.stamp
 /t/validate/test-validate-wkt
+/t/validate/test-validate-predefined
+/t/validate/predefined*.pb-c.[ch]
 /t/validate/wkt*.pb-c.[ch]
 /t/validate/test-validate-grpc
 /t/validate/*.stamp

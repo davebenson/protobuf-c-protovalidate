@@ -1,0 +1,39 @@
+// Predefined rules: extensions of the rule messages, with their CEL (proto2: only it may extend them).
+syntax = "proto2";
+
+package validatetest.predefined;
+
+import "buf/validate/validate.proto";
+
+message Range {
+  optional int32 lo = 1;
+  optional int32 hi = 2;
+}
+
+extend buf.validate.Int32Rules {
+  optional bool is_even = 2000 [(buf.validate.predefined).cel = {
+    id: "int32.even", message: "must be even", expression: "this % 2 == 0"
+  }];
+  repeated int32 abs_in = 2001 [(buf.validate.predefined).cel = {
+    id: "int32.abs_in", message: "must be in absolute value of the list"
+    expression: "this in rule || this in rule.map(n, -n)"
+  }];
+  optional Range in_range = 2002 [(buf.validate.predefined).cel = {
+    id: "int32.in_range", message: "out of range"
+    expression: "this >= rule.lo && this <= rule.hi"
+  }];
+}
+
+extend buf.validate.StringRules {
+  optional string must_start = 2000 [(buf.validate.predefined).cel = {
+    id: "string.must_start"
+    expression: "this.startsWith(rule) ? '' : 'must start with ' + rule"
+  }];
+}
+
+extend buf.validate.RepeatedRules {
+  optional uint32 at_least = 2000 [(buf.validate.predefined).cel = {
+    id: "repeated.at_least", message: "too few"
+    expression: "uint(this.size()) >= rule"
+  }];
+}

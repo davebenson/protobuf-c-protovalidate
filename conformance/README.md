@@ -19,23 +19,19 @@ it, and calls the generated validator), runs the harness, and sorts the failures
 
 ## State
 
-2173 of 2888 pass. The failures are all of something not done:
+2846 of 2888 pass. The 42 that do not are all of what protobuf-c cannot represent:
 
 | failures | cause |
 |---:|---|
-| 438 | CEL: `custom_rules`, `predefined_rules` (rules written as CEL extensions) and the CEL library (`is_email`, ...) |
-| 133 | string / bytes formats: `email`, `hostname`, `ip`, `uri`, `uuid`, `ulid`, `host_and_port`, ... |
-| 68 | rules of `Any`, `Duration`, `Timestamp`, `FieldMask` |
-| 39 | protobuf-c cannot represent groups or delimited encoding: `strip-unsupported.py` removes those messages from the case protos |
-| 27 | messages with CEL rules |
-| 10 | `string.pattern` (needs a regex library) |
+| 39 | groups or delimited encoding (`features.message_encoding = DELIMITED`): `strip-unsupported.py` removes those messages from the case protos, and the cases of them have no type to run on |
+| 3 | a string with a NUL byte: protobuf-c's strings are `char *`, with no length |
 
-The numeric types (all twelve), `bool`, `bytes`, `enum`, `repeated`, `map`, `oneof`, `required`,
-`ignore`, `ignore_empty`, nested messages, wrappers and the editions-presence cases pass, apart
-from the causes above. Counts include valid cases of unsupported rules, which pass because
-nothing is checked.
+Everything else passes: the standard rules, the formats and `pattern`, the well-known types, `custom_rules`, `predefined_rules`
+and the 636 cases of the library functions (`is_email`, `is_uri`...) that run as CEL. `classify.py` fails if a failure
+has any other cause.
 
-What it found in the generator: the `rule` path of a violation (`int32.gt` for `gt_lt`,
-`map.keys...`, `repeated.items...`), which fields count as set (a proto2 string with a default),
+What it found in the generator: the `rule` path of a violation (`int32.gt` for `gt_lt`, `map.keys...`,
+`repeated.items...`, `cel[0]`, `int32.[pkg.extension]`), which fields count as set (a proto2 string with a default),
 `required` on a zero value hiding the field's other rules, `ignore` on items, keys and values, fields of a
-message-level `oneof` ignored when zero, wrappers, and rules across files.
+message-level `oneof` ignored when zero, wrappers, rules across files, and (for CEL) the rules of items, keys and
+values.

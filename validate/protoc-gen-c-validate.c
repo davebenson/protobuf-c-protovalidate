@@ -92,6 +92,14 @@ str_put(Str *s, const char *t, size_t len)
 }
 
 static void
+str_clear(Str *s)
+{
+	s->n = 0;
+	if (s->p != NULL)
+		s->p[0] = 0;
+}
+
+static void
 str_puts(Str *s, const char *t)
 {
 	str_put(s, t, strlen(t));
@@ -389,6 +397,17 @@ typedef struct {
 	FileDesc *file;
 } Enum;
 
+/* an extension that some file declares: the predefined rules are extensions of the rule messages */
+typedef struct {
+	char *full_name;		/* "pkg.name", "pkg.Msg.name" */
+	char *extendee;			/* ".buf.validate.Int32Rules" */
+	FieldDesc *f;
+	Buf__Validate__PredefinedRules *predefined;	/* its option (buf.validate.predefined), or NULL */
+} Ext;
+
+static Ext *exts;
+static size_t n_exts, cap_exts;
+
 static Msg **msgs;
 static size_t n_msgs, cap_msgs;
 static Enum *enums;
@@ -432,6 +451,35 @@ collect_enum(FileDesc *file, const char *prefix, EnumDesc *d)
 	n_enums++;
 }
 
+static const ProtobufCMessageUnknownField *find_unknown(const ProtobufCMessage *m, uint32_t tag);
+
+static void
+collect_ext(const char *prefix, FieldDesc *f)
+{
+	Str n = { 0 };
+	const ProtobufCMessageUnknownField *u;
+
+	if (n_exts == cap_exts) {
+		cap_exts = cap_exts ? cap_exts * 2 : 32;
+		exts = realloc(exts, cap_exts * sizeof *exts);
+	}
+	str_printf(&n, "%s%s%s", prefix, prefix[0] ? "." : "", f->name);
+	exts[n_exts].full_name = n.p;
+	exts[n_exts].extendee = f->extendee != NULL ? f->extendee : "";
+	exts[n_exts].f = f;
+	exts[n_exts].predefined = NULL;
+	u = f->options != NULL ? find_unknown(&f->options->base, 1160) : NULL;
+	if (u != NULL) {
+		const uint8_t *data = u->data;
+		size_t len = u->len, i = 0;
+
+		while (i < len && (data[i++] & 0x80))		/* the length prefix */
+			;
+		exts[n_exts].predefined = buf__validate__predefined_rules__unpack(NULL, len - i, data + i);
+	}
+	n_exts++;
+}
+
 static void
 collect_msg(FileDesc *file, Msg *parent, const char *prefix, MsgDesc *d)
 {
@@ -453,6 +501,8 @@ collect_msg(FileDesc *file, Msg *parent, const char *prefix, MsgDesc *d)
 		msgs = realloc(msgs, cap_msgs * sizeof *msgs);
 	}
 	msgs[n_msgs++] = m;
+	for (i = 0; i < d->n_extension; i++)
+		collect_ext(m->full_name, d->extension[i]);
 	for (i = 0; i < d->n_nested_type; i++)
 		collect_msg(file, m, m->full_name, d->nested_type[i]);
 	for (i = 0; i < d->n_enum_type; i++)
@@ -465,6 +515,8 @@ collect_file(FileDesc *f)
 	const char *pkg = f->package != NULL ? f->package : "";
 	size_t i;
 
+	for (i = 0; i < f->n_extension; i++)
+		collect_ext(pkg, f->extension[i]);
 	for (i = 0; i < f->n_message_type; i++)
 		collect_msg(f, NULL, pkg, f->message_type[i]);
 	for (i = 0; i < f->n_enum_type; i++)
@@ -752,13 +804,9 @@ rules_have_extensions(const FieldRules *r)
 {
 	const ProtobufCMessage *sub;
 
-	if (r->base.n_unknown_fields > 0)
-		return 1;
-	if (r->type_case == BUF__VALIDATE__FIELD_RULES__TYPE__NOT_SET)
-		return 0;
-	/* the members of the union are all pointers to the message of the kind */
-	sub = (const ProtobufCMessage *) r->any;
-	return sub != NULL && sub->n_unknown_fields > 0;
+	(void) sub;
+	/* (extensions of the typed rules are predefined rules, which are done: those of FieldRules itself are not) */
+	return r->base.n_unknown_fields > 0;
 }
 
 /* ---- numbers ---- */
@@ -991,8 +1039,57 @@ typedef struct {
 static int cel_counter;
 static CelTarget cel_element;		/* what `this` is in the rules of the items, keys or values being generated */
 
-/* Generate the calls of CEL rules: `cel` (id, message, expression) and `cel_expression` (the expression is the id).
- * An expression that does not parse is an error here, not when the rule is first used. */
+/* One CEL rule: the call, with the rule's id, message, expression and path, and, for a predefined rule, the
+ * value of its field as a CEL literal. An expression that does not parse is an error here, not when the rule is
+ * first used. */
+static void
+emit_cel_one(Str *o, int ind, const char *where, const CelTarget *t, const char *id, const char *message,
+	     const char *expression, const char *path, const char *rule_value)
+{
+	char err[300], call[256];
+	ProtobufCCelProgram *prog;
+	char *lid, *lmsg, *lexpr, *lpath;
+
+	prog = protobuf_c_cel_compile(expression, err, sizeof err);
+	if (prog == NULL)
+		die("%s: the CEL expression `%s` is not valid: %s", where, expression, err);
+	protobuf_c_cel_program_free(prog);
+	if (rule_value != NULL) {
+		prog = protobuf_c_cel_compile(rule_value, err, sizeof err);
+		if (prog == NULL)
+			die("%s: the value of a predefined rule is not valid: %s", where, err);
+		protobuf_c_cel_program_free(prog);
+	}
+	if (t->kind == 0)
+		snprintf(call, sizeof call, "protobuf_c_validate_cel_message(v, &cel, &m->base)");
+	else if (t->kind == 1)
+		snprintf(call, sizeof call, "protobuf_c_validate_cel_field(v, &cel, &m->base, %u)", t->number);
+	else
+		snprintf(call, sizeof call, "protobuf_c_validate_cel_item(v, &cel, &m->base, %u, i, %s)", t->number, t->part);
+	lid = c_literal(id, strlen(id));
+	lmsg = c_literal(message, strlen(message));
+	lexpr = c_literal(expression, strlen(expression));
+	lpath = c_literal(path, strlen(path));
+	P(o, ind, "{");
+	if (rule_value != NULL) {
+		char *lval = c_literal(rule_value, strlen(rule_value));
+
+		P(o, ind + 1, "static ProtobufCCelRule cel = PROTOBUF_C_CEL_PREDEFINED_RULE_INIT(%s, %s, %s, %s, %s);",
+		  lid, lmsg, lexpr, lpath, lval);
+		free(lval);
+	} else {
+		P(o, ind + 1, "static ProtobufCCelRule cel = PROTOBUF_C_CEL_RULE_INIT(%s, %s, %s, %s);", lid, lmsg, lexpr, lpath);
+	}
+	P(o, ind + 1, "if (%s != 0) {", call);
+	P(o, ind + 2, "if (protobuf_c_validation_error(v) != NULL) return -1;");
+	P(o, ind + 2, "if (protobuf_c_validation_stopped(v)) return -1;");
+	P(o, ind + 1, "}");
+	P(o, ind, "}");
+	free(lid); free(lmsg); free(lexpr); free(lpath);
+	cel_counter++;
+}
+
+/* Generate the calls of CEL rules: `cel` (id, message, expression) and `cel_expression` (the expression is the id). */
 static void
 emit_cel_rules(Str *o, int ind, const char *where, const CelTarget *t, Buf__Validate__Rule *const *cel, size_t n_cel,
 	       char *const *exprs, size_t n_exprs)
@@ -1007,9 +1104,7 @@ emit_cel_rules(Str *o, int ind, const char *where, const CelTarget *t, Buf__Vali
 	}
 	for (i = 0; i < n_cel + n_exprs; i++) {
 		const char *id, *message, *expression;
-		char path[64], err[300], call[256];
-		ProtobufCCelProgram *prog;
-		char *lid, *lmsg, *lexpr, *lpath;
+		char path[64];
 
 		if (i < n_cel) {
 			id = cel[i]->id != NULL ? cel[i]->id : "";
@@ -1022,32 +1117,424 @@ emit_cel_rules(Str *o, int ind, const char *where, const CelTarget *t, Buf__Vali
 			message = "";
 			snprintf(path, sizeof path, "%scel_expression[%zu]", rule_prefix, i - n_cel);
 		}
-		prog = protobuf_c_cel_compile(expression, err, sizeof err);
-		if (prog == NULL)
-			die("%s: the CEL expression `%s` is not valid: %s", where, expression, err);
-		protobuf_c_cel_program_free(prog);
 		/* a message's rule has no path: it is not the rule of a field */
 		if (t->kind == 0)
 			path[0] = 0;
-		if (t->kind == 0)
-			snprintf(call, sizeof call, "protobuf_c_validate_cel_message(v, &cel, m)");
-		else if (t->kind == 1)
-			snprintf(call, sizeof call, "protobuf_c_validate_cel_field(v, &cel, m, %u)", t->number);
+		emit_cel_one(o, ind, where, t, id, message, expression, path, NULL);
+	}
+}
+
+/* ---- predefined rules: the extensions of the rule messages ---- */
+
+static Ext *
+find_ext(const char *extendee, int number)
+{
+	size_t i;
+
+	for (i = 0; i < n_exts; i++)
+		if (strcmp(exts[i].extendee, extendee) == 0 && exts[i].f->has_number && exts[i].f->number == number)
+			return &exts[i];
+	return NULL;
+}
+
+typedef struct {
+	const uint8_t *p, *end;
+} Wire;
+
+static int
+wire_varint(Wire *w, uint64_t *out)
+{
+	int shift = 0;
+
+	*out = 0;
+	while (w->p < w->end) {
+		uint8_t b = *w->p++;
+
+		*out |= (uint64_t) (b & 0x7f) << shift;
+		if (!(b & 0x80))
+			return 1;
+		shift += 7;
+		if (shift > 63)
+			return 0;
+	}
+	return 0;
+}
+
+static void render_message(Str *o, const char *where, const char *type_name, const uint8_t *data, size_t len);
+
+/* the type of the `value` of a wrapper (google.protobuf.Int32Value...), else 0 */
+static int
+wrapper_type_name(const char *full_name)
+{
+	static const struct { const char *name; int type; } w[] = {
+		{ "google.protobuf.DoubleValue", T_DOUBLE }, { "google.protobuf.FloatValue", T_FLOAT },
+		{ "google.protobuf.Int64Value", T_INT64 }, { "google.protobuf.UInt64Value", T_UINT64 },
+		{ "google.protobuf.Int32Value", T_INT32 }, { "google.protobuf.UInt32Value", T_UINT32 },
+		{ "google.protobuf.BoolValue", T_BOOL }, { "google.protobuf.StringValue", T_STRING },
+		{ "google.protobuf.BytesValue", T_BYTES }
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof w / sizeof w[0]; i++)
+		if (strcmp(full_name, w[i].name) == 0)
+			return w[i].type;
+	return 0;
+}
+
+static void
+literal_double(Str *o, double d)
+{
+	char tmp[64];
+	int prec;
+
+	if (isnan(d)) {
+		str_puts(o, "(0.0 / 0.0)");
+		return;
+	}
+	if (isinf(d)) {
+		str_puts(o, d > 0 ? "(1.0 / 0.0)" : "(-1.0 / 0.0)");
+		return;
+	}
+	for (prec = 15; prec <= 17; prec++) {
+		snprintf(tmp, sizeof tmp, "%.*g", prec, d);
+		if (strtod(tmp, NULL) == d)
+			break;
+	}
+	str_puts(o, tmp);
+	if (strpbrk(tmp, ".eE") == NULL)
+		str_puts(o, ".0");
+}
+
+static void
+literal_string(Str *o, const char *s, size_t n, int bytes)
+{
+	size_t i;
+
+	if (bytes)
+		str_puts(o, "b");
+	str_puts(o, "\"");
+	for (i = 0; i < n; i++) {
+		unsigned char c = (unsigned char) s[i];
+
+		if (c == '"' || c == '\\') {
+			str_put(o, "\\", 1);
+			str_put(o, (const char *) &c, 1);
+		} else if (c < 0x20 || c == 0x7f || (bytes && c >= 0x80)) {
+			str_printf(o, "\\x%02x", c);
+		} else {
+			str_put(o, (const char *) &c, 1);
+		}
+	}
+	str_puts(o, "\"");
+}
+
+/* one value of a field of type `type` (a FieldDescriptorProto.Type) from the wire (`wt`, `v` for the varints and fixed,
+ * `data`/`len` for the delimited), as a CEL literal */
+static void
+render_scalar(Str *o, const char *where, int type, const char *type_name, uint64_t v, const uint8_t *data, size_t len)
+{
+	switch (type) {
+	case T_INT32: case T_SFIXED32: case T_ENUM:
+		str_printf(o, "%d", (int) (int32_t) v);
+		break;
+	case T_INT64: case T_SFIXED64:
+		str_printf(o, "%lld", (long long) (int64_t) v);
+		break;
+	case T_SINT32:
+		str_printf(o, "%d", (int) ((int32_t) (v >> 1) ^ -(int32_t) (v & 1)));
+		break;
+	case T_SINT64:
+		str_printf(o, "%lld", (long long) ((int64_t) (v >> 1) ^ -(int64_t) (v & 1)));
+		break;
+	case T_UINT32: case T_FIXED32:
+		str_printf(o, "%lluu", (unsigned long long) (uint32_t) v);
+		break;
+	case T_UINT64: case T_FIXED64:
+		str_printf(o, "%lluu", (unsigned long long) v);
+		break;
+	case T_BOOL:
+		str_puts(o, v ? "true" : "false");
+		break;
+	case T_FLOAT: {
+		uint32_t bits = (uint32_t) v;
+		float f;
+
+		memcpy(&f, &bits, 4);
+		literal_double(o, (double) f);
+		break;
+	}
+	case T_DOUBLE: {
+		double d;
+
+		memcpy(&d, &v, 8);
+		literal_double(o, d);
+		break;
+	}
+	case T_STRING:
+		literal_string(o, (const char *) data, len, 0);
+		break;
+	case T_BYTES:
+		literal_string(o, (const char *) data, len, 1);
+		break;
+	case T_MESSAGE:
+		render_message(o, where, type_name, data, len);
+		break;
+	default:
+		die("%s: a predefined rule has a value of a type that is not supported", where);
+	}
+}
+
+static int
+wire_type_of(int type)
+{
+	switch (type) {
+	case T_DOUBLE: case T_FIXED64: case T_SFIXED64:
+		return 1;
+	case T_FLOAT: case T_FIXED32: case T_SFIXED32:
+		return 5;
+	case T_STRING: case T_BYTES: case T_MESSAGE: case T_GROUP:
+		return 2;
+	default:
+		return 0;
+	}
+}
+
+/* read the fixed or varint scalar of a field of `type`, from `w` */
+static int
+read_scalar(Wire *w, int type, uint64_t *v)
+{
+	int wt = wire_type_of(type);
+
+	if (wt == 0)
+		return wire_varint(w, v);
+	if (wt == 1) {
+		if (w->end - w->p < 8)
+			return 0;
+		memcpy(v, w->p, 8);
+		w->p += 8;
+		return 1;
+	}
+	if (wt == 5) {
+		uint32_t x;
+
+		if (w->end - w->p < 4)
+			return 0;
+		memcpy(&x, w->p, 4);
+		w->p += 4;
+		*v = x;
+		return 1;
+	}
+	return 0;
+}
+
+/* A message as a CEL value: a wrapper is what it wraps; any other message is a map of its fields (what `rule.value`
+ * selects), a repeated field a list. */
+static void
+render_message(Str *o, const char *where, const char *type_name, const uint8_t *data, size_t len)
+{
+	Msg *m = find_msg(type_name);
+	Wire w;
+	size_t i;
+	int first = 1;
+	int wrapper = m != NULL && wrapper_type_name(m->full_name) != 0;
+
+	if (m == NULL)
+		die("%s: the type %s of a predefined rule is not known", where, type_name);
+	if (!wrapper)
+		str_puts(o, "{");
+	/* by field of the message, in the order of the declaration: repeated ones gather all their entries */
+	for (i = 0; i < m->d->n_field; i++) {
+		FieldDesc *fd = m->d->field[i];
+		int type = (int) fd->type, repeated = fd->has_label && fd->label == 3, count = 0;
+		Str vals = { 0 };
+
+		w.p = data;
+		w.end = data + len;
+		while (w.p < w.end) {
+			uint64_t key, v = 0;
+			int wt, num;
+
+			if (!wire_varint(&w, &key))
+				die("%s: a predefined rule's value is not well-formed", where);
+			wt = (int) (key & 7);
+			num = (int) (key >> 3);
+			if (wt == 2) {
+				uint64_t n;
+
+				if (!wire_varint(&w, &n) || (uint64_t) (w.end - w.p) < n)
+					die("%s: a predefined rule's value is not well-formed", where);
+				if (num == fd->number) {
+					if (type == T_STRING || type == T_BYTES || type == T_MESSAGE) {
+						if (count > 0 && repeated)
+							str_puts(&vals, ", ");
+						else if (count > 0)
+							str_clear(&vals);
+						render_scalar(&vals, where, type, fd->type_name, 0, w.p, (size_t) n);
+						count++;
+					} else {		/* packed */
+						Wire pw = { w.p, w.p + n };
+
+						while (pw.p < pw.end) {
+							if (!read_scalar(&pw, type, &v))
+								die("%s: a predefined rule's value is not well-formed", where);
+							if (count > 0)
+								str_puts(&vals, ", ");
+							render_scalar(&vals, where, type, fd->type_name, v, NULL, 0);
+							count++;
+						}
+					}
+				}
+				w.p += n;
+			} else if (wt == 0 || wt == 1 || wt == 5) {
+				if (!read_scalar(&w, wt == 0 ? T_INT64 : wt == 1 ? T_FIXED64 : T_FIXED32, &v))
+					die("%s: a predefined rule's value is not well-formed", where);
+				if (num == fd->number) {
+					if (count > 0 && repeated)
+						str_puts(&vals, ", ");
+					else if (count > 0)
+						str_clear(&vals);
+					render_scalar(&vals, where, type, fd->type_name, v, NULL, 0);
+					count++;
+				}
+			} else {
+				die("%s: a predefined rule's value is not supported", where);
+			}
+		}
+		if (count == 0 && !repeated)
+			continue;			/* not set */
+		if (wrapper) {
+			str_puts(o, vals.p != NULL ? vals.p : "");
+			free(vals.p);
+			return;
+		}
+		if (!first)
+			str_puts(o, ", ");
+		first = 0;
+		{
+			char *name = c_literal(fd->name, strlen(fd->name));
+
+			str_printf(o, "%s: ", name);
+			free(name);
+		}
+		if (repeated)
+			str_printf(o, "[%s]", vals.p != NULL ? vals.p : "");
 		else
-			snprintf(call, sizeof call, "protobuf_c_validate_cel_item(v, &cel, m, %u, i, %s)", t->number, t->part);
-		lid = c_literal(id, strlen(id));
-		lmsg = c_literal(message, strlen(message));
-		lexpr = c_literal(expression, strlen(expression));
-		lpath = c_literal(path, strlen(path));
-		P(o, ind, "{");
-		P(o, ind + 1, "static ProtobufCCelRule cel = PROTOBUF_C_CEL_RULE_INIT(%s, %s, %s, %s);", lid, lmsg, lexpr, lpath);
-		P(o, ind + 1, "if (%s != 0) {", call);
-		P(o, ind + 2, "if (protobuf_c_validation_error(v) != NULL) return -1;");
-		P(o, ind + 2, "if (protobuf_c_validation_stopped(v)) return -1;");
-		P(o, ind + 1, "}");
-		P(o, ind, "}");
-		free(lid); free(lmsg); free(lexpr); free(lpath);
-		cel_counter++;
+			str_puts(o, vals.p != NULL ? vals.p : "");
+		free(vals.p);
+	}
+	if (wrapper) {
+		/* an unset wrapper holds the zero of its type */
+		FieldDesc *fd = m->d->field[0];
+
+		render_scalar(o, where, (int) fd->type, fd->type_name, 0, (const uint8_t *) "", 0);
+		return;
+	}
+	str_puts(o, "}");
+}
+
+/* the value of an extension of the rules, from the unknown fields of the message that has it (all of its entries) */
+static char *
+render_ext_value(const char *where, const Ext *e, const ProtobufCMessage *rules)
+{
+	Str o = { 0 };
+	size_t i, count = 0;
+	int type = (int) e->f->type, repeated = e->f->has_label && e->f->label == 3;
+
+	if (repeated)
+		str_puts(&o, "[");
+	for (i = 0; i < rules->n_unknown_fields; i++) {
+		const ProtobufCMessageUnknownField *u = &rules->unknown_fields[i];
+		Wire w;
+		uint64_t v = 0;
+
+		if (u->tag != (uint32_t) e->f->number)
+			continue;
+		w.p = u->data;
+		w.end = u->data + u->len;
+		if (u->wire_type == PROTOBUF_C_WIRE_TYPE_LENGTH_PREFIXED) {
+			uint64_t n;
+
+			if (!wire_varint(&w, &n) || (uint64_t) (w.end - w.p) < n)
+				die("%s: the value of a predefined rule is not well-formed", where);
+			if (type == T_STRING || type == T_BYTES || type == T_MESSAGE) {
+				if (!repeated)
+					str_clear(&o);
+				else if (count > 0)
+					str_puts(&o, ", ");
+				render_scalar(&o, where, type, e->f->type_name, 0, w.p, (size_t) n);
+				count++;
+			} else {			/* packed */
+				Wire pw = { w.p, w.p + n };
+
+				while (pw.p < pw.end) {
+					if (!read_scalar(&pw, type, &v))
+						die("%s: the value of a predefined rule is not well-formed", where);
+					if (count > 0)
+						str_puts(&o, ", ");
+					render_scalar(&o, where, type, e->f->type_name, v, NULL, 0);
+					count++;
+				}
+			}
+		} else {
+			if (!read_scalar(&w, type, &v)) {
+				/* a varint field read as the type of the wire */
+				die("%s: the value of a predefined rule is not well-formed", where);
+			}
+			if (!repeated)
+				str_clear(&o);
+			else if (count > 0)
+				str_puts(&o, ", ");
+			render_scalar(&o, where, type, e->f->type_name, v, NULL, 0);
+			count++;
+		}
+	}
+	if (repeated)
+		str_puts(&o, "]");
+	return o.p != NULL ? o.p : xstrdup("");
+}
+
+/* The predefined rules of a rule message of a field (Int32Rules...): for each extension that it has set, the CEL of the
+ * extension's option, with the value as `rule`. `kind_name` is the name of the rules in FieldRules (`int32`). */
+static void
+emit_predefined(Str *o, int ind, const char *where, const CelTarget *t, const char *kind_name, const ProtobufCMessage *rules)
+{
+	size_t i, k, j;
+
+	if (rules == NULL || rules->n_unknown_fields == 0)
+		return;
+	for (i = 0; i < rules->n_unknown_fields; i++) {
+		const ProtobufCMessageUnknownField *u = &rules->unknown_fields[i];
+		Str extendee = { 0 };
+		Ext *e;
+		int seen = 0;
+
+		/* all the entries of one extension are rendered together: at its first */
+		for (j = 0; j < i; j++)
+			if (rules->unknown_fields[j].tag == u->tag)
+				seen = 1;
+		if (seen)
+			continue;
+		str_printf(&extendee, ".%s", rules->descriptor->name);
+		e = find_ext(extendee.p, (int) u->tag);
+		free(extendee.p);
+		if (e == NULL || e->predefined == NULL)
+			continue;		/* not a rule: some other extension */
+		if (skip_cel) {
+			warn("%s: predefined rules are CEL, which is not supported: ignored", where);
+			return;
+		}
+		{
+			char *value = render_ext_value(where, e, rules), path[300];
+
+			for (k = 0; k < e->predefined->n_cel; k++) {
+				Buf__Validate__Rule *r = e->predefined->cel[k];
+
+				snprintf(path, sizeof path, "%s%s.[%s]", rule_prefix, kind_name, e->full_name);
+				emit_cel_one(o, ind, where, t, r->id != NULL ? r->id : "", r->message != NULL ? r->message : "",
+					     r->expression != NULL ? r->expression : "", path, value);
+			}
+			free(value);
+		}
 	}
 }
 
@@ -1685,19 +2172,7 @@ static int validatable(const Msg *m);
 static int
 wrapper_type(const Msg *m)
 {
-	static const struct { const char *name; int type; } w[] = {
-		{ "google.protobuf.DoubleValue", T_DOUBLE }, { "google.protobuf.FloatValue", T_FLOAT },
-		{ "google.protobuf.Int64Value", T_INT64 }, { "google.protobuf.UInt64Value", T_UINT64 },
-		{ "google.protobuf.Int32Value", T_INT32 }, { "google.protobuf.UInt32Value", T_UINT32 },
-		{ "google.protobuf.BoolValue", T_BOOL }, { "google.protobuf.StringValue", T_STRING },
-		{ "google.protobuf.BytesValue", T_BYTES }
-	};
-	size_t i;
-
-	for (i = 0; i < sizeof w / sizeof w[0]; i++)
-		if (strcmp(m->full_name, w[i].name) == 0)
-			return w[i].type;
-	return 0;
+	return wrapper_type_name(m->full_name);
 }
 static int dep_generated(FileDesc *dep);
 
@@ -2103,6 +2578,24 @@ static void
 emit_scalar_check(Str *o, int ind, const Field *fld, const Value *val, const FieldRules *r)
 {
 	NumRules nr;
+
+	/* the predefined rules (extensions) of the kind of rules that the field has */
+	if (r->type_case != BUF__VALIDATE__FIELD_RULES__TYPE__NOT_SET) {
+		const ProtobufCMessage *sub = (const ProtobufCMessage *) r->any;	/* the members of the union are pointers */
+		const ProtobufCFieldDescriptor *kf = protobuf_c_message_descriptor_get_field(
+			&buf__validate__field_rules__descriptor, (unsigned) r->type_case);
+		CelTarget t;
+
+		if (cel_element.kind == 2) {
+			t = cel_element;
+		} else {
+			t.kind = 1;
+			t.number = (unsigned) fld->number;
+			t.part = NULL;
+		}
+		if (kf != NULL)
+			emit_predefined(o, ind, fld->msg->full_name, &t, kf->name, sub);
+	}
 
 	switch (r->type_case) {
 	case BUF__VALIDATE__FIELD_RULES__TYPE__NOT_SET:
@@ -2564,6 +3057,11 @@ emit_field(Str *o, const Field *fld)
 			t.kind = 1;
 			t.number = (unsigned) fld->number;
 			t.part = NULL;
+			/* the predefined rules of a list or a map are of the field (the scalar kinds' went with their values) */
+			if (fld->pres == P_REPEATED && r->type_case == BUF__VALIDATE__FIELD_RULES__TYPE_REPEATED)
+				emit_predefined(o, ind, fld->msg->full_name, &t, "repeated", &r->repeated->base);
+			if (fld->pres == P_MAP && r->type_case == BUF__VALIDATE__FIELD_RULES__TYPE_MAP)
+				emit_predefined(o, ind, fld->msg->full_name, &t, "map", &r->map->base);
 			emit_cel_rules(o, ind, fld->msg->full_name, &t, r->cel, r->n_cel, r->cel_expression, r->n_cel_expression);
 		}
 		ind--;

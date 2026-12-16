@@ -42,12 +42,15 @@ violation), compiled once and kept, with RE2's choices (UTF-8, `$` only at the e
 ASCII) and a limit on how long a match may take. A pattern that does not compile is an error when the code is
 generated.
 
-Not yet: CEL (`cel`, `cel_expression`, custom and predefined rules), which is an error when the code is
-generated, unless you say `skip_cel`.
+CEL: the `cel` and `cel_expression` rules of messages and fields (and of the items, keys and values of
+lists and maps) and predefined rules (extensions of the rule messages) are done, by an interpreter in the runtime
+library ([cel/README.md](cel/README.md)): the plugin checks that an expression parses when it generates the
+code, and the generated code runs it. `skip_cel` ignores such rules. A CEL expression is not type-checked
+when the code is generated, as cel-go does it: a type error is found when the rule first meets a value.
 
-Conformance: 2378 of 2888 cases pass, and every failure is one of the above, or a message that protobuf-c
-cannot represent: **groups and delimited encoding** (`features.message_encoding = DELIMITED`), which
-protobuf-c does not have, and strings with a NUL byte (a `char *` has no length). What is left is CEL (468 cases) and 42 cases that protobuf-c cannot do. The suite will therefore
+Conformance: 2846 of 2888 cases pass, and the 42 that do not are messages that protobuf-c cannot
+represent: **groups and delimited encoding** (`features.message_encoding = DELIMITED`: 39 cases), and strings
+with a NUL byte (a `char *` has no length: 3 cases). The suite will therefore
 never pass in full; `conformance/classify.py` sorts the failures by cause and fails if one has no known cause.
 
 ## Build

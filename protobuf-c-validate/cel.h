@@ -41,10 +41,15 @@ typedef struct ProtobufCCelRule {
 	const char *message;		/**< for a false result (may be empty) */
 	const char *expression;
 	const char *rule_path;		/**< `cel[0]`: the rule's path, for the violation */
+	const char *rule_value;		/**< a predefined rule: the value of the rule's field, as a CEL literal, for `rule` */
 	ProtobufCCelProgram *program;	/**< private */
+	ProtobufCCelProgram *value_program;	/**< private */
 	int state;			/**< private */
 } ProtobufCCelRule;
-#define PROTOBUF_C_CEL_RULE_INIT(id, message, expression, rule_path) { id, message, expression, rule_path, NULL, 0 }
+#define PROTOBUF_C_CEL_RULE_INIT(id, message, expression, rule_path) \
+	{ id, message, expression, rule_path, NULL, NULL, NULL, 0 }
+#define PROTOBUF_C_CEL_PREDEFINED_RULE_INIT(id, message, expression, rule_path, rule_value) \
+	{ id, message, expression, rule_path, rule_value, NULL, NULL, 0 }
 
 struct ProtobufCValidation;
 /** Evaluate the rule with `this` the message. 0 if it holds, else -1 (a violation, or an error). */

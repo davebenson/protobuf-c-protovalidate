@@ -71,11 +71,11 @@ Plugin parameters (`--c-validate_out=skip_cel,...:dir`, comma separated):
 
 | parameter | meaning |
 |---|---|
-| `skip_cel` | ignore `cel` / `cel_expression` and predefined rules (otherwise they are an error) |
+| `skip_cel` | ignore `cel` / `cel_expression` and predefined rules (otherwise they are generated) |
 | `validated=a.proto;b.proto` | files whose validators come from another run, to descend into their messages |
 | `broken_as_errors` | a message whose rules are wrong gets a validator that reports `!rules` (an error of the schema), instead of stopping the run; for the conformance executor |
 
-A rule that cannot be honoured (CEL) is an error by default, so that nothing is silently
+A rule that cannot be honoured (an expression that is not CEL, a `pattern` that does not compile) is an error by default, so that nothing is silently
 unchecked.
 
 ## What is supported (phase 1)
@@ -98,7 +98,10 @@ unchecked.
 * nested messages are validated (with the path), `(buf.validate.oneof).required`,
   `(buf.validate.message).oneof`
 
-Not yet: CEL (`cel`, `cel_expression`, predefined rules; out of scope for now), the `c_package` file option.
+* CEL: `cel` and `cel_expression` (of messages, fields, items, keys and values) and predefined rules: see
+  [../cel/README.md](../cel/README.md)
+
+Not yet: the `c_package` file option.
 
 ## Conformance
 

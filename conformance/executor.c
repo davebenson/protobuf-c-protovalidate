@@ -195,6 +195,62 @@ field_path_of(const ProtobufCMessageDescriptor *d, const ProtobufCViolation *x)
 }
 
 /* the path of a rule, `map.keys.string.min_len`, in FieldRules (or the rules of a message / oneof) */
+/* the extensions of the request's descriptors: a predefined rule's path names its extension, and the harness wants its
+ * number and type */
+typedef struct {
+	char *name;
+	int number, type;
+} ExtInfo;
+
+static ExtInfo *ext_table;
+static size_t n_ext_table;
+
+static void
+note_ext(const char *prefix, const Google__Protobuf__FieldDescriptorProto *f)
+{
+	size_t len = strlen(prefix) + strlen(f->name) + 2;
+	ExtInfo *t = realloc(ext_table, (n_ext_table + 1) * sizeof *t);
+
+	if (t == NULL)
+		exit(1);
+	ext_table = t;
+	ext_table[n_ext_table].name = xcalloc(len);
+	snprintf(ext_table[n_ext_table].name, len, "%s%s%s", prefix, prefix[0] ? "." : "", f->name);
+	ext_table[n_ext_table].number = f->has_number ? f->number : 0;
+	ext_table[n_ext_table].type = (int) f->type;
+	n_ext_table++;
+}
+
+static void
+note_msg_exts(const char *prefix, const Google__Protobuf__DescriptorProto *d)
+{
+	size_t i, len = strlen(prefix) + strlen(d->name) + 2;
+	char *name = xcalloc(len);
+
+	snprintf(name, len, "%s%s%s", prefix, prefix[0] ? "." : "", d->name);
+	for (i = 0; i < d->n_extension; i++)
+		note_ext(name, d->extension[i]);
+	for (i = 0; i < d->n_nested_type; i++)
+		note_msg_exts(name, d->nested_type[i]);
+	free(name);
+}
+
+static void
+note_exts(const Google__Protobuf__FileDescriptorSet *set)
+{
+	size_t i, k;
+
+	for (i = 0; set != NULL && i < set->n_file; i++) {
+		const Google__Protobuf__FileDescriptorProto *f = set->file[i];
+		const char *pkg = f->package != NULL ? f->package : "";
+
+		for (k = 0; k < f->n_extension; k++)
+			note_ext(pkg, f->extension[k]);
+		for (k = 0; k < f->n_message_type; k++)
+			note_msg_exts(pkg, f->message_type[k]);
+	}
+}
+
 static Buf__Validate__FieldPath *
 rule_path_of(const char *path)
 {
@@ -215,6 +271,32 @@ rule_path_of(const char *path)
 		char *bracket;
 		long index = -1;
 
+		if (*p == '[') {			/* an extension: `[pkg.name]`, whose name has dots */
+			char *close = strchr(p, ']');
+			size_t k;
+
+			if (close == NULL)
+				break;
+			*close = 0;
+			for (k = 0; k < n_ext_table; k++)
+				if (strcmp(ext_table[k].name, p + 1) == 0) {
+					PathElement *el = xcalloc(sizeof *el);
+					size_t len = strlen(ext_table[k].name) + 3;
+
+					buf__validate__field_path_element__init(el);
+					el->has_field_number = 1;
+					el->field_number = ext_table[k].number;
+					el->field_name = xcalloc(len);
+					snprintf(el->field_name, len, "[%s]", ext_table[k].name);
+					el->has_field_type = 1;
+					el->field_type = (Google__Protobuf__FieldDescriptorProto__Type) ext_table[k].type;
+					els[n++] = el;
+					break;
+				}
+			if (k == n_ext_table)
+				fprintf(stderr, "executor: no extension %s\n", p + 1);
+			break;
+		}
 		if (dot != NULL)
 			*dot = 0;
 		/* `cel[2]`: the field, and the item of it */
@@ -369,6 +451,7 @@ main(void)
 		fputs("executor: cannot read the request\n", stderr);
 		return 1;
 	}
+	note_exts(req->fdset);
 	rsp.n_results = req->n_cases;
 	rsp.results = xcalloc(req->n_cases * sizeof *rsp.results);
 	for (i = 0; i < req->n_cases; i++) {

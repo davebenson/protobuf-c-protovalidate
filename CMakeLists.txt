@@ -174,6 +174,24 @@ if(BUILD_TESTS AND TARGET protoc-gen-c-validate)
             -I${CMAKE_CURRENT_SOURCE_DIR}/t/validate -I${CMAKE_CURRENT_SOURCE_DIR}/validate
             --c_out=${VT} --c-validate_out=${VT} wkt.proto
     DEPENDS t/validate/wkt.proto validate/buf/validate/validate.proto protoc-gen-c-validate)
+  # predefined rules: extensions of the rule messages
+  set(VPRE ${VT}/predefined-ext.pb-c.c ${VT}/predefined-ext.pb-c.h ${VT}/predefined-ext.validate.pb-c.c
+           ${VT}/predefined-ext.validate.pb-c.h ${VT}/predefined.pb-c.c ${VT}/predefined.pb-c.h
+           ${VT}/predefined.validate.pb-c.c ${VT}/predefined.validate.pb-c.h)
+  add_custom_command(
+    OUTPUT ${VPRE}
+    COMMAND ${PROTOC} --plugin=protoc-gen-c=${PROTOC_GEN_C}
+            --plugin=protoc-gen-c-validate=$<TARGET_FILE:protoc-gen-c-validate>
+            -I${CMAKE_CURRENT_SOURCE_DIR}/t/validate -I${CMAKE_CURRENT_SOURCE_DIR}/validate
+            --c_out=${VT} --c-validate_out=${VT} predefined-ext.proto predefined.proto
+    DEPENDS t/validate/predefined-ext.proto t/validate/predefined.proto validate/buf/validate/validate.proto
+            protoc-gen-c-validate)
+  add_executable(test-validate-predefined t/validate/predefined-test.c ${VPRE})
+  target_include_directories(test-validate-predefined PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/t ${CMAKE_CURRENT_SOURCE_DIR}/validate ${VT})
+  target_link_libraries(test-validate-predefined protobuf-c-validate m)
+  add_test(NAME validate-predefined COMMAND test-validate-predefined)
+  set_tests_properties(validate-predefined PROPERTIES TIMEOUT 60)
   # CEL on messages
   set(VCEL ${VT}/types.pb-c.c ${VT}/types.pb-c.h ${VT}/types2.pb-c.c ${VT}/types2.pb-c.h)
   add_custom_command(

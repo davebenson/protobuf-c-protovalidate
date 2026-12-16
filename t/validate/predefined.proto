@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package validatetest.predefined;
+
+import "buf/validate/validate.proto";
+import "predefined-ext.proto";
+
+message P {
+  int32 even = 1 [(buf.validate.field).int32.(is_even) = true];
+  int32 abs = 2 [(buf.validate.field).int32.(abs_in) = 3, (buf.validate.field).int32.(abs_in) = 5];
+  int32 ranged = 3 [(buf.validate.field).int32.(in_range) = {lo: 10, hi: 20}];
+  string text = 4 [(buf.validate.field).string.(must_start) = "ab"];
+  repeated int32 list = 5 [(buf.validate.field).repeated.(at_least) = 2];
+  repeated int32 items = 6 [(buf.validate.field).repeated.items.int32.(is_even) = true];
+}

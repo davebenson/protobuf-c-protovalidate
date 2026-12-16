@@ -24,7 +24,7 @@ expect_ok() {	# parameter proto
 	if ! run "$1" "$2"; then echo "FAIL: $2 [$1]:"; cat "$tmp/err"; fail=1; fi
 }
 
-expect_fail "" bad-predefined.proto "CEL rules"
+expect_fail "" bad-predefined.proto "is not valid"
 expect_ok "skip_cel" bad-predefined.proto
 grep -q "ignored" "$tmp/err" || { echo "FAIL: no warning for the skipped rule"; fail=1; }
 [ "$pcre2" = pcre2 ] && expect_fail "" bad-regex.proto "invalid regular expression"

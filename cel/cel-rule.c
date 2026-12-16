@@ -20,6 +20,13 @@ rule_program(ProtobufCCelRule *rule)
 			char err[200];
 
 			rule->program = protobuf_c_cel_compile(rule->expression, err, sizeof err);
+			if (rule->program != NULL && rule->rule_value != NULL) {
+				rule->value_program = protobuf_c_cel_compile(rule->rule_value, err, sizeof err);
+				if (rule->value_program == NULL) {
+					protobuf_c_cel_program_free(rule->program);
+					rule->program = NULL;
+				}
+			}
 			__atomic_store_n(&rule->state, rule->program != NULL ? COMPILED : BAD, __ATOMIC_RELEASE);
 		} else {
 			while (__atomic_load_n(&rule->state, __ATOMIC_ACQUIRE) == COMPILING)
@@ -38,7 +45,7 @@ run_rule(ProtobufCValidation *v, ProtobufCCelRule *rule, const ProtobufCMessage 
 	const ProtobufCCelProgram *program = rule_program(rule);
 	CelArena a = { 0 };
 	CelCtx c;
-	CelVar globals[3];
+	CelVar globals[4];
 	Value r;
 	int rv = 0;
 	char text[300];
@@ -73,6 +80,11 @@ run_rule(ProtobufCValidation *v, ProtobufCCelRule *rule, const ProtobufCMessage 
 			globals[1].v = whole.v.map->values[index];
 		else
 			globals[1].v = cel_error(&c, "no such element");
+	}
+	if (rule->value_program != NULL) {
+		/* a predefined rule: `rule` is the value that the field's rules gave to the extension */
+		globals[2].name = "rule";
+		globals[2].v = cel_eval(&c, rule->value_program->root);
 	}
 	r = cel_eval(&c, program->root);
 	if (r.k == V_ERROR && globals[1].v.k == V_ERROR)
