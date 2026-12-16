@@ -3,5 +3,5 @@ package validatetest_bad;
 import "buf/validate/validate.proto";
 
 message M {
-  string e = 1 [(buf.validate.field).string.email = true];
+  string e = 1 [(buf.validate.field).string.pattern = "^[a-z]+$"];
 }

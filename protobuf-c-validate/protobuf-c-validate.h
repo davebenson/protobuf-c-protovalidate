@@ -138,6 +138,33 @@ int protobuf_c_validate_unique_bool(const protobuf_c_boolean *a, size_t n);
 int protobuf_c_validate_unique_string(char *const *a, size_t n);
 int protobuf_c_validate_unique_bytes(const ProtobufCBinaryData *a, size_t n);
 
+/* ---- the string formats of protovalidate: 1 if `s` has the format, else 0 ---- */
+
+/** isEmail(): the "valid" email address of the HTML standard (atext, `@`, a domain of labels). */
+int protobuf_c_validate_is_email(const char *s);
+/** isHostname(): RFC 1034 labels, at most 253 characters, the last not all digits (a final dot is allowed). */
+int protobuf_c_validate_is_hostname(const char *s);
+/** isIp(): IPv4 (dotted decimal, no leading zeros) or IPv6 (with an optional `%zone`); `version` 0, 4 or 6. */
+int protobuf_c_validate_is_ip(const char *s, int version);
+/** isIpPrefix(): an address, `/` and a prefix length; `strict` also wants the bits after the prefix to be 0. */
+int protobuf_c_validate_is_ip_prefix(const char *s, int version, int strict);
+/** isUri(): a URI as RFC 3986 has it (a scheme is needed); isUriRef(): a URI or a relative reference. */
+int protobuf_c_validate_is_uri(const char *s);
+int protobuf_c_validate_is_uri_ref(const char *s);
+/** isHostAndPort(): a hostname or IPv4 address, or an IPv6 address in `[]`, and `:port`; the port may be left
+ *  out unless `port_required`. */
+int protobuf_c_validate_is_host_and_port(const char *s, int port_required);
+int protobuf_c_validate_is_uuid(const char *s);		/**< 8-4-4-4-12 hex digits */
+int protobuf_c_validate_is_tuuid(const char *s);	/**< 32 hex digits */
+int protobuf_c_validate_is_ulid(const char *s);
+/** A protobuf name, `a.b.C` (`leading_dot`: `.a.b.C`). */
+int protobuf_c_validate_is_protobuf_fqn(const char *s, int leading_dot);
+/** An HTTP header name or value as the `well_known_regex` rule says; `strict` is the rule's. */
+int protobuf_c_validate_is_http_header_name(const char *s, int strict);
+int protobuf_c_validate_is_http_header_value(const char *s, int strict);
+/** `bytes.ip`, `ipv4`, `ipv6`: the bytes are an address (`version` 0, 4 or 6); `uuid` is 16 bytes. */
+int protobuf_c_validate_bytes_is_ip(const ProtobufCBinaryData *d, int version);
+
 #ifdef __cplusplus
 }
 #endif

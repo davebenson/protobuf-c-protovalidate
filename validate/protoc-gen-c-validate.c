@@ -933,6 +933,20 @@ rule_path_of(const char *rule_id)
 	const char *dot = strchr(rule_id, '.'), *us;
 
 	str_puts(&o, rule_prefix);
+	/* the rule of `x_empty` is `x`, and the ids of well_known_regex are of the one rule */
+	if (strncmp(rule_id, "string.well_known_regex.", 24) == 0) {
+		str_puts(&o, "string.well_known_regex");
+		return o.p;
+	}
+	{
+		size_t len = strlen(rule_id);
+
+		if (len > 6 && strcmp(rule_id + len - 6, "_empty") == 0 &&
+		    (strncmp(rule_id, "string.", 7) == 0 || strncmp(rule_id, "bytes.", 6) == 0)) {
+			str_put(&o, rule_id, len - 6);
+			return o.p;
+		}
+	}
 	us = dot != NULL ? strchr(dot, '_') : NULL;
 	if (us != NULL && (strncmp(dot + 1, "gt", 2) == 0) &&
 	    (strstr(us, "_lt") == us || strstr(us, "_lte") == us)) {
@@ -1100,6 +1114,121 @@ strings_text(char *const *a, size_t n)
 	return o.p;
 }
 
+/* the well-known formats of strings: the rule, what it checks (a C expression on `s`), and what the
+ * rule's words call the thing; a value that is empty has its own id and words (not for uri_ref) */
+typedef struct {
+	int kase;
+	const char *name;		/* the rule: string.<name> */
+	const char *check;
+	const char *what;		/* "a valid email address" */
+	const char *empty_what;		/* what the empty value's words say, if not `what` */
+	int has_empty;
+} StringFormat;
+
+static const StringFormat string_formats[] = {
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_EMAIL, "email", "protobuf_c_validate_is_email(s)", "a valid email address", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_HOSTNAME, "hostname", "protobuf_c_validate_is_hostname(s)", "a valid hostname", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IP, "ip", "protobuf_c_validate_is_ip(s, 0)", "a valid IP address", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV4, "ipv4", "protobuf_c_validate_is_ip(s, 4)", "a valid IPv4 address", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV6, "ipv6", "protobuf_c_validate_is_ip(s, 6)", "a valid IPv6 address", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_URI, "uri", "protobuf_c_validate_is_uri(s)", "a valid URI", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_URI_REF, "uri_ref", "protobuf_c_validate_is_uri_ref(s)", "a valid URI Reference", NULL, 0 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_ADDRESS, "address",
+	  "(protobuf_c_validate_is_hostname(s) || protobuf_c_validate_is_ip(s, 0))", "a valid hostname, or ip address", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_UUID, "uuid", "protobuf_c_validate_is_uuid(s)", "a valid UUID", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_TUUID, "tuuid", "protobuf_c_validate_is_tuuid(s)", "a valid trimmed UUID", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IP_WITH_PREFIXLEN, "ip_with_prefixlen",
+	  "protobuf_c_validate_is_ip_prefix(s, 0, 0)", "a valid IP prefix", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV4_WITH_PREFIXLEN, "ipv4_with_prefixlen",
+	  "protobuf_c_validate_is_ip_prefix(s, 4, 0)", "a valid IPv4 address with prefix length", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV6_WITH_PREFIXLEN, "ipv6_with_prefixlen",
+	  "protobuf_c_validate_is_ip_prefix(s, 6, 0)", "a valid IPv6 address with prefix length", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IP_PREFIX, "ip_prefix",
+	  "protobuf_c_validate_is_ip_prefix(s, 0, 1)", "a valid IP prefix", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV4_PREFIX, "ipv4_prefix",
+	  "protobuf_c_validate_is_ip_prefix(s, 4, 1)", "a valid IPv4 prefix", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV6_PREFIX, "ipv6_prefix",
+	  "protobuf_c_validate_is_ip_prefix(s, 6, 1)", "a valid IPv6 prefix", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_HOST_AND_PORT, "host_and_port",
+	  "protobuf_c_validate_is_host_and_port(s, 1)", "a valid host (hostname or IP address) and port pair",
+	  "a valid host and port pair", 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_ULID, "ulid", "protobuf_c_validate_is_ulid(s)", "a valid ULID", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_PROTOBUF_FQN, "protobuf_fqn",
+	  "protobuf_c_validate_is_protobuf_fqn(s, 0)", "a valid fully-qualified Protobuf name", NULL, 1 },
+	{ BUF__VALIDATE__STRING_RULES__WELL_KNOWN_PROTOBUF_DOT_FQN, "protobuf_dot_fqn",
+	  "protobuf_c_validate_is_protobuf_fqn(s, 1)", "a valid fully-qualified Protobuf name with a leading dot", NULL, 1 }
+};
+
+/* the checks of the one well-known rule of a string (`s` is the value, never NULL) */
+static void
+emit_string_well_known(Str *o, int ind, const Buf__Validate__StringRules *r)
+{
+	char id[80], empty_id[90], msg[200], empty_msg[260];
+	size_t i;
+
+	if (r->well_known_case == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_WELL_KNOWN_REGEX) {
+		int strict = r->has_strict ? r->strict != 0 : 1;
+
+		if (r->well_known_regex == BUF__VALIDATE__KNOWN_REGEX__KNOWN_REGEX_HTTP_HEADER_NAME) {
+			P(o, ind, "if (s[0] == 0) {");
+			emit_fail(o, ind + 1, "string.well_known_regex.header_name_empty",
+				  "value is empty, which is not a valid HTTP header name");
+			P(o, ind, "} else if (!protobuf_c_validate_is_http_header_name(s, %d)) {", strict);
+			emit_fail(o, ind + 1, "string.well_known_regex.header_name", "must be a valid HTTP header name");
+			P(o, ind, "}");
+		} else if (r->well_known_regex == BUF__VALIDATE__KNOWN_REGEX__KNOWN_REGEX_HTTP_HEADER_VALUE) {
+			P(o, ind, "if (!protobuf_c_validate_is_http_header_value(s, %d)) {", strict);
+			emit_fail(o, ind + 1, "string.well_known_regex.header_value", "must be a valid HTTP header value");
+			P(o, ind, "}");
+		}
+		return;
+	}
+	for (i = 0; i < sizeof string_formats / sizeof string_formats[0]; i++) {
+		const StringFormat *f = &string_formats[i];
+		int on;
+
+		if ((int) r->well_known_case != f->kase)
+			continue;
+		on = f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_EMAIL ? r->email :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_HOSTNAME ? r->hostname :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IP ? r->ip :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV4 ? r->ipv4 :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV6 ? r->ipv6 :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_URI ? r->uri :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_URI_REF ? r->uri_ref :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_ADDRESS ? r->address :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_UUID ? r->uuid :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_TUUID ? r->tuuid :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IP_WITH_PREFIXLEN ? r->ip_with_prefixlen :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV4_WITH_PREFIXLEN ? r->ipv4_with_prefixlen :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV6_WITH_PREFIXLEN ? r->ipv6_with_prefixlen :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IP_PREFIX ? r->ip_prefix :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV4_PREFIX ? r->ipv4_prefix :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_IPV6_PREFIX ? r->ipv6_prefix :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_HOST_AND_PORT ? r->host_and_port :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_ULID ? r->ulid :
+		     f->kase == BUF__VALIDATE__STRING_RULES__WELL_KNOWN_PROTOBUF_FQN ? r->protobuf_fqn :
+		     r->protobuf_dot_fqn;
+		if (!on)
+			return;			/* `email: false` is no rule */
+		snprintf(id, sizeof id, "string.%s", f->name);
+		snprintf(msg, sizeof msg, "must be %s", f->what);
+		if (f->has_empty) {
+			snprintf(empty_id, sizeof empty_id, "string.%s_empty", f->name);
+			snprintf(empty_msg, sizeof empty_msg, "value is empty, which is not %s",
+				 f->empty_what != NULL ? f->empty_what : f->what);
+			P(o, ind, "if (s[0] == 0) {");
+			emit_fail(o, ind + 1, empty_id, empty_msg);
+			P(o, ind, "} else if (!%s) {", f->check);
+		} else {
+			P(o, ind, "if (!%s) {", f->check);
+		}
+		emit_fail(o, ind + 1, id, msg);
+		P(o, ind, "}");
+		return;
+	}
+}
+
 static void
 emit_string_rules(Str *o, int ind, const Field *fld, const Value *val,
 		  const Buf__Validate__StringRules *r)
@@ -1107,8 +1236,6 @@ emit_string_rules(Str *o, int ind, const Field *fld, const Value *val,
 	char *lit, msg[600];
 	size_t i;
 
-	if (r->well_known_case != BUF__VALIDATE__STRING_RULES__WELL_KNOWN__NOT_SET)
-		unsupported(fld, "string well-known formats (email, uri, ip, uuid, ...)");
 	if (r->pattern != NULL)
 		unsupported(fld, "string.pattern");
 	P(o, ind, "{");
@@ -1194,6 +1321,7 @@ emit_string_rules(Str *o, int ind, const Field *fld, const Value *val,
 		P(o, ind + 1, "}");
 		free(lit);
 	}
+	emit_string_well_known(o, ind + 1, r);
 	if (r->n_in > 0) {
 		Str e = { 0 };
 		char *l = strings_text(r->in, r->n_in), *m;
@@ -1254,8 +1382,6 @@ emit_bytes_rules(Str *o, int ind, const Field *fld, const Value *val,
 	char *lit, *hex, msg[600];
 	size_t i;
 
-	if (r->well_known_case != BUF__VALIDATE__BYTES_RULES__WELL_KNOWN__NOT_SET)
-		unsupported(fld, "bytes well-known formats (ip, ipv4, ipv6, uuid)");
 	if (r->pattern != NULL)
 		unsupported(fld, "bytes.pattern");
 	P(o, ind, "{");
@@ -1313,6 +1439,32 @@ emit_bytes_rules(Str *o, int ind, const Field *fld, const Value *val,
 		emit_fail(o, ind + 2, "bytes.contains", msg);
 		P(o, ind + 1, "}");
 		free(lit); free(hex);
+	}
+	{
+		struct { int kase, on; const char *name, *check, *what; } wk[] = {
+			{ BUF__VALIDATE__BYTES_RULES__WELL_KNOWN_IP, r->ip, "ip", "protobuf_c_validate_bytes_is_ip(&b, 0)", "an IP address" },
+			{ BUF__VALIDATE__BYTES_RULES__WELL_KNOWN_IPV4, r->ipv4, "ipv4", "protobuf_c_validate_bytes_is_ip(&b, 4)", "an IPv4 address" },
+			{ BUF__VALIDATE__BYTES_RULES__WELL_KNOWN_IPV6, r->ipv6, "ipv6", "protobuf_c_validate_bytes_is_ip(&b, 6)", "an IPv6 address" },
+			{ BUF__VALIDATE__BYTES_RULES__WELL_KNOWN_UUID, r->uuid, "uuid", "b.len == 16", "a UUID" }
+		};
+		size_t k;
+
+		for (k = 0; k < sizeof wk / sizeof wk[0]; k++) {
+			char id[40], eid[48], m[100], em[120];
+
+			if ((int) r->well_known_case != wk[k].kase || !wk[k].on)
+				continue;
+			snprintf(id, sizeof id, "bytes.%s", wk[k].name);
+			snprintf(eid, sizeof eid, "bytes.%s_empty", wk[k].name);
+			snprintf(m, sizeof m, "must be a valid %s", wk[k].what + (strncmp(wk[k].what, "an ", 3) == 0 ? 3 : 2));
+			snprintf(em, sizeof em, "value is empty, which is not a valid %s",
+				 wk[k].what + (strncmp(wk[k].what, "an ", 3) == 0 ? 3 : 2));
+			P(o, ind + 1, "if (b.len == 0) {");
+			emit_fail(o, ind + 2, eid, em);
+			P(o, ind + 1, "} else if (!(%s)) {", wk[k].check);
+			emit_fail(o, ind + 2, id, m);
+			P(o, ind + 1, "}");
+		}
 	}
 	if (r->n_in > 0) {
 		Str e = { 0 };

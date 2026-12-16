@@ -88,14 +88,16 @@ unchecked.
 * `bool.const`; `enum` (`const`, `defined_only`, `in`, `not_in`)
 * `string` (`const`, `len`, `min_len`, `max_len`, `*_bytes`, `prefix`, `suffix`,
   `contains`, `not_contains`, `in`, `not_in`) and `bytes` (the same, without chars)
+* the well-known formats of `string` (`email`, `hostname`, `ip`, `ipv4`, `ipv6`, `uri`, `uri_ref`, `address`,
+  `uuid`, `tuuid`, `ulid`, `ip_prefix`, `ip_with_prefixlen` and their v4/v6 forms, `host_and_port`,
+  `protobuf_fqn`, `protobuf_dot_fqn`, `well_known_regex`) and of `bytes` (`ip`, `ipv4`, `ipv6`, `uuid`)
 * `repeated` (`min_items`, `max_items`, `unique`, `items`), `map` (`min_pairs`,
   `max_pairs`, `keys`, `values`)
 * nested messages are validated (with the path), `(buf.validate.oneof).required`,
   `(buf.validate.message).oneof`
 
-Not yet: CEL (`cel`, `cel_expression`; out of scope), string formats (`email`, `uri`,
-`ip`, `uuid`, ...), `pattern`, `Any`/`Duration`/`Timestamp`/`FieldMask` rules, the
-`c_package` file option.
+Not yet: CEL (`cel`, `cel_expression`; out of scope), `pattern`, `Any`/`Duration`/`Timestamp`/`FieldMask`
+rules, the `c_package` file option.
 
 ## Conformance
 

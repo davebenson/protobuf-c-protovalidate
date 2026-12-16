@@ -44,7 +44,8 @@ function(pv_pc name)
 endfunction()
 
 # ---- the runtime ----
-add_library(protobuf-c-validate protobuf-c-validate/protobuf-c-validate.c)
+add_library(protobuf-c-validate protobuf-c-validate/protobuf-c-validate.c
+  protobuf-c-validate/protobuf-c-validate-formats.c)
 # (generated code of a file that imports validate.proto includes descriptor.pb-c.h: installed
 # here, in include/protobuf-c-validate/google/protobuf, next to validate.pb-c.h's own)
 target_include_directories(protobuf-c-validate PUBLIC
@@ -127,10 +128,14 @@ if(BUILD_TESTS AND TARGET protoc-gen-c-validate)
   target_include_directories(test-validate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/t ${CMAKE_CURRENT_SOURCE_DIR}/validate ${VT})
   target_link_libraries(test-validate protobuf-c-validate m)
+  add_executable(test-validate-formats t/validate/formats-test.c)
+  target_include_directories(test-validate-formats PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/t)
+  target_link_libraries(test-validate-formats protobuf-c-validate)
+  add_test(NAME validate-formats COMMAND test-validate-formats)
   add_test(NAME validate COMMAND test-validate)
   add_test(NAME validate-plugin COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/t/validate/plugin-errors.sh
            ${PROTOC} ${PROTOC_GEN_C} $<TARGET_FILE:protoc-gen-c-validate> ${CMAKE_CURRENT_SOURCE_DIR})
-  set_tests_properties(validate validate-plugin PROPERTIES TIMEOUT 60)
+  set_tests_properties(validate validate-formats validate-plugin PROPERTIES TIMEOUT 60)
 
   # a service whose messages have rules: the validators of a server and a client
   if(TARGET protobuf-c-grpc-validate)

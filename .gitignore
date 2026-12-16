@@ -22,6 +22,7 @@ Makefile.in
 /stamp-h1
 /protoc-gen-c-validate
 /t/validate/test-validate
+/t/validate/test-validate-formats
 /t/validate/test-validate-grpc
 /t/validate/*.stamp
 /t/validate/plugin-errors.test

@@ -15,7 +15,8 @@ AM_CPPFLAGS = -I$(top_srcdir) -I$(top_srcdir)/validate
 
 # ---- the runtime of the generated code (needs only protobuf-c) ----
 lib_LTLIBRARIES += libprotobuf-c-validate.la
-libprotobuf_c_validate_la_SOURCES = protobuf-c-validate/protobuf-c-validate.c
+libprotobuf_c_validate_la_SOURCES = protobuf-c-validate/protobuf-c-validate.c \
+	protobuf-c-validate/protobuf-c-validate-formats.c
 libprotobuf_c_validate_la_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS)
 libprotobuf_c_validate_la_LIBADD = $(PROTOBUF_C_LIBS)
 libprotobuf_c_validate_la_LDFLAGS = -version-info 0:0:0 -no-undefined
@@ -60,14 +61,17 @@ endif
 
 # ---- tests ----
 if BUILD_TESTS
-EXTRA_DIST += t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto \
+EXTRA_DIST += tools/gen-format-cases.py t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto \
 	t/validate/bad-unsupported.proto t/validate/bad-cel.proto t/validate/bad-mismatch.proto \
 	t/validate/plugin-errors.sh t/validate/validate-test.c t/validate/checker.proto \
 	t/validate/grpc-test.c t/test-assert.h t/free-port.h t/loop-backend.h t/loop-backend-poll.c \
 	t/stream-helpers.h
 
-check_PROGRAMS += t/validate/test-validate
-TESTS += t/validate/test-validate t/validate/plugin-errors.test
+check_PROGRAMS += t/validate/test-validate t/validate/test-validate-formats
+TESTS += t/validate/test-validate t/validate/test-validate-formats t/validate/plugin-errors.test
+t_validate_test_validate_formats_SOURCES = t/validate/formats-test.c t/validate/format-cases.h
+t_validate_test_validate_formats_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) -I$(srcdir)/t -I$(srcdir)/t/validate
+t_validate_test_validate_formats_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS)
 t_validate_test_validate_SOURCES = t/validate/validate-test.c
 nodist_t_validate_test_validate_SOURCES = t/validate/rules.pb-c.c t/validate/rules2.pb-c.c t/validate/rules3.pb-c.c \
 	t/validate/rules.validate.pb-c.c t/validate/rules2.validate.pb-c.c t/validate/rules3.validate.pb-c.c \

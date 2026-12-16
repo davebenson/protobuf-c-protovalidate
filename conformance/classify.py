@@ -17,6 +17,10 @@ def cause(suite, name, rule_ids, got):
     text = name + " " + " ".join(rule_ids) + " " + got
     if "not in this executor" in got:
         return "protobuf-c: groups / delimited encoding"
+    if "/nul" in name:
+        return "protobuf-c: a string with a NUL byte (a char *, with no length)"
+    if "optional_port" in text:
+        return "CEL (messages with CEL rules)"
     if suite in ("custom_rules", "predefined_rules") or suite.startswith("library/"):
         return "CEL (custom and predefined rules, the CEL library)"
     if suite.startswith("standard_rules/well_known_types/") and not suite.endswith("wrapper"):
