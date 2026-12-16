@@ -82,6 +82,21 @@ compile_pattern(const char *pattern)
 	return c;
 }
 
+void
+protobuf_c_validate_pattern_free(ProtobufCValidatePattern *p)
+{
+	Compiled *c = p->code;
+
+	if (c != NULL) {
+		pcre2_code_free(c->re);
+		if (c->mctx != NULL)
+			pcre2_match_context_free(c->mctx);
+		free(c);
+	}
+	p->code = NULL;
+	p->state = UNTRIED;
+}
+
 int
 protobuf_c_validate_pattern_matches(ProtobufCValidatePattern *p, const char *s, size_t len, const char **error)
 {
@@ -125,6 +140,12 @@ protobuf_c_validate_pattern_matches(ProtobufCValidatePattern *p, const char *s, 
 }
 
 #else /* no PCRE2 */
+
+void
+protobuf_c_validate_pattern_free(ProtobufCValidatePattern *p)
+{
+	(void) p;
+}
 
 int
 protobuf_c_validate_pattern_matches(ProtobufCValidatePattern *p, const char *s, size_t len, const char **error)

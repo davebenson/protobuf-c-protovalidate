@@ -22,12 +22,13 @@ endif
 # ---- the runtime of the generated code (needs only protobuf-c) ----
 lib_LTLIBRARIES += libprotobuf-c-validate.la
 libprotobuf_c_validate_la_SOURCES = protobuf-c-validate/protobuf-c-validate.c \
-	protobuf-c-validate/protobuf-c-validate-formats.c protobuf-c-validate/protobuf-c-validate-pattern.c
+	protobuf-c-validate/protobuf-c-validate-formats.c protobuf-c-validate/protobuf-c-validate-pattern.c \
+	cel/cel-parse.c cel/cel-print.c cel/cel-eval.c cel/cel-message.c cel/cel-internal.h
 libprotobuf_c_validate_la_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) $(PCRE2_DEFS)
 libprotobuf_c_validate_la_LIBADD = $(PROTOBUF_C_LIBS) $(PCRE2_LIBS)
 libprotobuf_c_validate_la_LDFLAGS = -version-info 0:0:0 -no-undefined
 validateincludedir = $(includedir)/protobuf-c-validate
-validateinclude_HEADERS = protobuf-c-validate/protobuf-c-validate.h
+validateinclude_HEADERS = protobuf-c-validate/protobuf-c-validate.h cel/cel.h
 pkgconfig_DATA += libprotobuf-c-validate.pc
 
 # ---- validators for a protobuf-c-grpc server or client ----
@@ -67,15 +68,21 @@ endif
 
 # ---- tests ----
 # the formats need nothing but the runtime
-check_PROGRAMS += t/validate/test-validate-formats
-TESTS += t/validate/test-validate-formats
+check_PROGRAMS += t/validate/test-validate-formats t/cel/test-cel-parse t/cel/test-cel-eval
+TESTS += t/validate/test-validate-formats t/cel/test-cel-parse t/cel/test-cel-eval
+t_cel_test_cel_parse_SOURCES = t/cel/parse-test.c
+t_cel_test_cel_parse_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) -I$(srcdir)/t
+t_cel_test_cel_parse_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS) -lm
+t_cel_test_cel_eval_SOURCES = t/cel/eval-test.c
+t_cel_test_cel_eval_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) -I$(srcdir)/t
+t_cel_test_cel_eval_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS) -lm
 t_validate_test_validate_formats_SOURCES = t/validate/formats-test.c t/validate/format-cases.h
 t_validate_test_validate_formats_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) -I$(srcdir)/t -I$(srcdir)/t/validate
 t_validate_test_validate_formats_LDADD = libprotobuf-c-validate.la $(PROTOBUF_C_LIBS)
 
 # the rest need protoc, protoc-gen-c and the plugin
 if BUILD_TESTS
-EXTRA_DIST += tools/gen-format-cases.py t/validate/wkt.proto t/validate/wkt-test.c t/validate/formats-test.c t/validate/format-cases.h validate/google/protobuf/any.proto t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto \
+EXTRA_DIST += tools/gen-format-cases.py t/cel/parse-test.c t/cel/eval-test.c t/validate/wkt.proto t/validate/wkt-test.c t/validate/formats-test.c t/validate/format-cases.h validate/google/protobuf/any.proto t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto \
 	t/validate/bad-predefined.proto t/validate/bad-regex.proto t/validate/bad-cel.proto t/validate/bad-mismatch.proto \
 	t/validate/plugin-errors.sh t/validate/validate-test.c t/validate/checker.proto \
 	t/validate/grpc-test.c t/test-assert.h t/free-port.h t/loop-backend.h t/loop-backend-poll.c \

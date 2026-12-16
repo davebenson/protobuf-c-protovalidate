@@ -56,7 +56,8 @@ endfunction()
 
 # ---- the runtime ----
 add_library(protobuf-c-validate protobuf-c-validate/protobuf-c-validate.c
-  protobuf-c-validate/protobuf-c-validate-formats.c protobuf-c-validate/protobuf-c-validate-pattern.c)
+  protobuf-c-validate/protobuf-c-validate-formats.c protobuf-c-validate/protobuf-c-validate-pattern.c
+  cel/cel-parse.c cel/cel-print.c cel/cel-eval.c cel/cel-message.c)
 # (generated code of a file that imports validate.proto includes descriptor.pb-c.h: installed
 # here, in include/protobuf-c-validate/google/protobuf, next to validate.pb-c.h's own)
 target_include_directories(protobuf-c-validate PUBLIC
@@ -72,7 +73,7 @@ set_target_properties(protobuf-c-validate PROPERTIES VERSION ${PROJECT_VERSION} 
 install(TARGETS protobuf-c-validate
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES protobuf-c-validate/protobuf-c-validate.h
+install(FILES protobuf-c-validate/protobuf-c-validate.h cel/cel.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/protobuf-c-validate)
 pv_pc(protobuf-c-validate)
 
@@ -131,6 +132,14 @@ if(BUILD_TESTS)
   target_include_directories(test-validate-formats PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/t)
   target_link_libraries(test-validate-formats protobuf-c-validate)
   add_test(NAME validate-formats COMMAND test-validate-formats)
+  # CEL: the parser, and the evaluator
+  foreach(t parse eval)
+    add_executable(test-cel-${t} t/cel/${t}-test.c)
+    target_include_directories(test-cel-${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/t)
+    target_link_libraries(test-cel-${t} protobuf-c-validate m)
+    add_test(NAME cel-${t} COMMAND test-cel-${t})
+    set_tests_properties(cel-${t} PROPERTIES TIMEOUT 60)
+  endforeach()
   set_tests_properties(validate-formats PROPERTIES TIMEOUT 60)
 endif()
 # the rest need protoc, protoc-gen-c and the plugin

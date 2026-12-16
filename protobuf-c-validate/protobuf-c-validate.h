@@ -226,6 +226,8 @@ typedef struct ProtobufCValidatePattern {
  */
 int protobuf_c_validate_pattern_matches(ProtobufCValidatePattern *p, const char *s, size_t len,
 					const char **error);
+/** Free what a pattern compiled (for one that is not kept for ever: the patterns of generated code are). */
+void protobuf_c_validate_pattern_free(ProtobufCValidatePattern *p);
 /** Is `s` (`len` bytes) well-formed UTF-8? */
 int protobuf_c_validate_is_utf8(const char *s, size_t len);
 
