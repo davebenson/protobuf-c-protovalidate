@@ -29,6 +29,7 @@ struct ProtobufCValidation {
 	size_t depth, path_cap;
 	int for_key;
 	int oom;
+	char *error;			/* the first runtime error */
 };
 
 ProtobufCValidation *
@@ -68,6 +69,8 @@ protobuf_c_validation_clear(ProtobufCValidation *v)
 	v->depth = 0;
 	v->for_key = 0;
 	v->oom = 0;
+	free(v->error);
+	v->error = NULL;
 }
 
 void
@@ -102,7 +105,23 @@ protobuf_c_validation_out_of_memory(const ProtobufCValidation *v)
 int
 protobuf_c_validation_stopped(const ProtobufCValidation *v)
 {
-	return (v->flags & PROTOBUF_C_VALIDATION_FAIL_FAST) != 0 && v->n > 0;
+	return (v->flags & PROTOBUF_C_VALIDATION_FAIL_FAST) != 0 && (v->n > 0 || v->error != NULL);
+}
+
+void
+protobuf_c_validation_set_error(ProtobufCValidation *v, const char *message)
+{
+	if (v->error != NULL)
+		return;			/* the first one */
+	v->error = strdup(message);
+	if (v->error == NULL)
+		v->oom = 1;
+}
+
+const char *
+protobuf_c_validation_error(const ProtobufCValidation *v)
+{
+	return v->error;
 }
 
 ProtobufCValidateFn

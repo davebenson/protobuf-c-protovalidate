@@ -32,6 +32,15 @@ AM_CONDITIONAL([PBC_FEATURES], [test "$have_pbc_features" = yes])
 CPPFLAGS="$save_CPPFLAGS"
 AC_CHECK_LIB([m], [sqrt])
 
+# `pattern` rules are checked by PCRE2
+AC_ARG_WITH([pcre2], AS_HELP_STRING([--without-pcre2], [do not use PCRE2: a pattern cannot then be checked]))
+have_pcre2=no
+PCRE2_REQUIRES=
+AS_IF([test "x$with_pcre2" != xno],
+      [PKG_CHECK_MODULES([PCRE2], [libpcre2-8], [have_pcre2=yes; PCRE2_REQUIRES=libpcre2-8], [have_pcre2=no])])
+AC_SUBST([PCRE2_REQUIRES])
+AM_CONDITIONAL([WITH_PCRE2], [test "$have_pcre2" = yes])
+
 # the validators for a protobuf-c-grpc server or client
 AC_ARG_WITH([grpc], AS_HELP_STRING([--without-grpc], [do not build the validators for protobuf-c-grpc]))
 have_grpc=no

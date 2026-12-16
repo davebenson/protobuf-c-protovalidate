@@ -79,6 +79,12 @@ void protobuf_c_validation_free(ProtobufCValidation *v);
 size_t protobuf_c_validation_n_violations(const ProtobufCValidation *v);
 /** The `i`th violation, in the order found; valid until the report is cleared or freed. */
 const ProtobufCViolation *protobuf_c_validation_violation(const ProtobufCValidation *v, size_t i);
+/**
+ * A rule that could not be checked at all (`bytes.pattern` of bytes that are not UTF-8; a regular
+ * expression that went on too long): not a violation of the message, but an error of the check. The
+ * validator returns -1 for it, and this says why; NULL if there was none. Only the first is kept.
+ */
+const char *protobuf_c_validation_error(const ProtobufCValidation *v);
 /** True if memory was short at some point: the violations may be fewer than there were. */
 int protobuf_c_validation_out_of_memory(const ProtobufCValidation *v);
 /** One line for each violation (`field: message (rule_id)`); to give to free(). */
@@ -112,6 +118,7 @@ void protobuf_c_validation_push_key_bool(ProtobufCValidation *v, int key);
 void protobuf_c_validation_pop(ProtobufCValidation *v);
 /** Violations from now are of a map's key (`for_key`), until set to 0 again. */
 void protobuf_c_validation_set_for_key(ProtobufCValidation *v, int for_key);
+void protobuf_c_validation_set_error(ProtobufCValidation *v, const char *message);
 void protobuf_c_validation_add(ProtobufCValidation *v, const char *rule_id, const char *rule_path,
 			       const char *message);
 void protobuf_c_validation_addf(ProtobufCValidation *v, const char *rule_id, const char *rule_path,
@@ -137,6 +144,27 @@ int protobuf_c_validate_unique_f64(const double *a, size_t n);
 int protobuf_c_validate_unique_bool(const protobuf_c_boolean *a, size_t n);
 int protobuf_c_validate_unique_string(char *const *a, size_t n);
 int protobuf_c_validate_unique_bytes(const ProtobufCBinaryData *a, size_t n);
+
+/* ---- regular expressions (`pattern`): RE2's syntax, by PCRE2 if the library was built with it ---- */
+
+/** A pattern, compiled when first used (by any thread) and kept. The generated code has one for each rule. */
+typedef struct ProtobufCValidatePattern {
+	const char *pattern;
+	void *code;			/* private */
+	int state;			/* private */
+} ProtobufCValidatePattern;
+#define PROTOBUF_C_VALIDATE_PATTERN_INIT(p) { (p), NULL, 0 }
+
+/**
+ * Does the pattern match somewhere in the `len` bytes at `s` (not anchored; `^` and `$` are those of the
+ * text, as in RE2)? 1 if it does, 0 if it does not; -1 if that cannot be said (the library was built
+ * without PCRE2, the pattern does not compile, the text is not UTF-8, or the match took too long): the
+ * message is then `*error` (static).
+ */
+int protobuf_c_validate_pattern_matches(ProtobufCValidatePattern *p, const char *s, size_t len,
+					const char **error);
+/** Is `s` (`len` bytes) well-formed UTF-8? */
+int protobuf_c_validate_is_utf8(const char *s, size_t len);
 
 /* ---- the well-known types: Duration and Timestamp (seconds and nanos), FieldMask ---- */
 

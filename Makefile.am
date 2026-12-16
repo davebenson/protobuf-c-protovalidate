@@ -12,13 +12,19 @@ EXTRA_DIST = README.md validate/README.md conformance/README.md conformance/run.
 	libprotobuf-c-validate.pc.in libprotobuf-c-grpc-validate.pc.in
 
 AM_CPPFLAGS = -I$(top_srcdir) -I$(top_srcdir)/validate
+PCRE2_DEFS =
+PCRE2_TEST_ARG =
+if WITH_PCRE2
+PCRE2_TEST_ARG = pcre2
+PCRE2_DEFS = -DPROTOBUF_C_VALIDATE_HAVE_PCRE2=1 $(PCRE2_CFLAGS)
+endif
 
 # ---- the runtime of the generated code (needs only protobuf-c) ----
 lib_LTLIBRARIES += libprotobuf-c-validate.la
 libprotobuf_c_validate_la_SOURCES = protobuf-c-validate/protobuf-c-validate.c \
-	protobuf-c-validate/protobuf-c-validate-formats.c
-libprotobuf_c_validate_la_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS)
-libprotobuf_c_validate_la_LIBADD = $(PROTOBUF_C_LIBS)
+	protobuf-c-validate/protobuf-c-validate-formats.c protobuf-c-validate/protobuf-c-validate-pattern.c
+libprotobuf_c_validate_la_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) $(PCRE2_DEFS)
+libprotobuf_c_validate_la_LIBADD = $(PROTOBUF_C_LIBS) $(PCRE2_LIBS)
 libprotobuf_c_validate_la_LDFLAGS = -version-info 0:0:0 -no-undefined
 validateincludedir = $(includedir)/protobuf-c-validate
 validateinclude_HEADERS = protobuf-c-validate/protobuf-c-validate.h
@@ -47,8 +53,8 @@ protoc_gen_c_validate_SOURCES = validate/protoc-gen-c-validate.c \
 	validate/google/protobuf/descriptor.pb-c.h \
 	validate/google/protobuf/duration.pb-c.h validate/google/protobuf/timestamp.pb-c.h \
 	validate/google/protobuf/field_mask.pb-c.h
-protoc_gen_c_validate_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS)
-protoc_gen_c_validate_LDADD = $(PROTOBUF_C_LIBS) -lm
+protoc_gen_c_validate_CPPFLAGS = $(AM_CPPFLAGS) $(PROTOBUF_C_CFLAGS) $(PCRE2_DEFS)
+protoc_gen_c_validate_LDADD = $(PROTOBUF_C_LIBS) $(PCRE2_LIBS) -lm
 validateprotodir = $(datadir)/protobuf-c-protovalidate/proto/buf/validate
 dist_validateproto_DATA = validate/buf/validate/validate.proto
 validatepbcdir = $(includedir)/buf/validate
@@ -62,7 +68,7 @@ endif
 # ---- tests ----
 if BUILD_TESTS
 EXTRA_DIST += tools/gen-format-cases.py t/validate/wkt.proto t/validate/wkt-test.c t/validate/formats-test.c t/validate/format-cases.h validate/google/protobuf/any.proto t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto \
-	t/validate/bad-unsupported.proto t/validate/bad-cel.proto t/validate/bad-mismatch.proto \
+	t/validate/bad-predefined.proto t/validate/bad-regex.proto t/validate/bad-cel.proto t/validate/bad-mismatch.proto \
 	t/validate/plugin-errors.sh t/validate/validate-test.c t/validate/checker.proto \
 	t/validate/grpc-test.c t/test-assert.h t/free-port.h t/loop-backend.h t/loop-backend-poll.c \
 	t/stream-helpers.h
@@ -91,7 +97,7 @@ CLEANFILES += t/validate/validate.stamp t/validate/wkt.pb-c.c t/validate/wkt.pb-
 t/validate/validate.stamp: t/validate/rules.proto t/validate/rules2.proto t/validate/rules3.proto t/validate/wkt.proto validate/buf/validate/validate.proto protoc-gen-c-validate$(EXEEXT)
 	$(AM_V_GEN)$(MKDIR_P) t/validate && $(PROTOC) --plugin=protoc-gen-c=$(PROTOC_GEN_C) --plugin=protoc-gen-c-validate=./protoc-gen-c-validate$(EXEEXT) -I$(top_srcdir)/t/validate -I$(top_srcdir)/validate --c_out=t/validate --c-validate_out=t/validate rules.proto rules2.proto rules3.proto wkt.proto && touch $@
 t/validate/plugin-errors.test: t/validate/plugin-errors.sh Makefile
-	$(AM_V_GEN)printf '#!/bin/sh\nexec sh "%s/t/validate/plugin-errors.sh" "%s" "%s" "%s/protoc-gen-c-validate" "%s"\n' "$(abs_srcdir)" "$(PROTOC)" "$(PROTOC_GEN_C)" "$(abs_builddir)" "$(abs_srcdir)" > $@ && chmod +x $@
+	$(AM_V_GEN)printf '#!/bin/sh\nexec sh "%s/t/validate/plugin-errors.sh" "%s" "%s" "%s/protoc-gen-c-validate" "%s" %s\n' "$(abs_srcdir)" "$(PROTOC)" "$(PROTOC_GEN_C)" "$(abs_builddir)" "$(abs_srcdir)" "$(PCRE2_TEST_ARG)" > $@ && chmod +x $@
 endif
 
 # the validators of a gRPC server and client, from the code that the plugin makes for checker.proto

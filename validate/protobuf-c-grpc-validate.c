@@ -95,7 +95,12 @@ validator_validate(ProtobufCGrpcValidator *self, const ProtobufCMessage *message
 	if (report == NULL)
 		return 0;			/* no memory: the message is not checked */
 	rv = v->fn(message, report);
-	if (rv != 0) {
+	if (protobuf_c_validation_error(report) != NULL) {
+		/* a rule that could not be checked (a pattern that took too long): not the caller's doing */
+		failure->status = PROTOBUF_C_ERROR_INTERNAL;
+		failure->message = strdup(protobuf_c_validation_error(report));
+		rv = -1;
+	} else if (rv != 0) {
 		failure->status = v->status;
 		failure->message = failure_text(report, v->max_violations);
 	}

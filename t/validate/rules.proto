@@ -54,6 +54,14 @@ message Person {
   Address skipped = 22 [(buf.validate.field).ignore = IGNORE_ALWAYS];
 }
 
+message Pat {
+  string a = 1 [(buf.validate.field).string.pattern = "^[a-z]+$"];
+  string ci = 2 [(buf.validate.field).string.pattern = "(?i)^[a-z0-9]+$"];
+  string un = 3 [(buf.validate.field).string.pattern = "\\S"];
+  bytes b = 4 [(buf.validate.field).bytes.pattern = "^[\\x00-\\x7F]+$"];
+  repeated string items = 5 [(buf.validate.field).repeated.items.string.pattern = "^x"];
+}
+
 message Pair {
   option (buf.validate.message).oneof = {fields: ["a", "b"], required: true};
   string a = 1;

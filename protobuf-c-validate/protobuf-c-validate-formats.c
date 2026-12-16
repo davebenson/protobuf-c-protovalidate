@@ -39,39 +39,7 @@ hex_value(unsigned char c)
 static int
 utf8_valid(const unsigned char *s, size_t n)
 {
-	size_t i = 0;
-
-	while (i < n) {
-		unsigned char c = s[i];
-
-		if (c < 0x80) {
-			i++;
-		} else if (c >= 0xc2 && c <= 0xdf) {
-			if (i + 1 >= n || (s[i + 1] & 0xc0) != 0x80)
-				return 0;
-			i += 2;
-		} else if (c >= 0xe0 && c <= 0xef) {
-			if (i + 2 >= n || (s[i + 1] & 0xc0) != 0x80 || (s[i + 2] & 0xc0) != 0x80)
-				return 0;
-			if (c == 0xe0 && s[i + 1] < 0xa0)
-				return 0;
-			if (c == 0xed && s[i + 1] >= 0xa0)
-				return 0;
-			i += 3;
-		} else if (c >= 0xf0 && c <= 0xf4) {
-			if (i + 3 >= n || (s[i + 1] & 0xc0) != 0x80 || (s[i + 2] & 0xc0) != 0x80 ||
-			    (s[i + 3] & 0xc0) != 0x80)
-				return 0;
-			if (c == 0xf0 && s[i + 1] < 0x90)
-				return 0;
-			if (c == 0xf4 && s[i + 1] >= 0x90)
-				return 0;
-			i += 4;
-		} else {
-			return 0;
-		}
-	}
-	return 1;
+	return protobuf_c_validate_is_utf8((const char *) s, n);
 }
 
 /* ------------------------------------------------------------------ */

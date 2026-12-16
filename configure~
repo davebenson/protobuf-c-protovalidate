@@ -13914,8 +13914,8 @@ pkgconfigdir=$with_pkgconfigdir
 
 
 pkg_failed=no
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for libprotobuf-c" >&5
-printf %s "checking for libprotobuf-c... " >&6; }
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for PROTOBUF_C" >&5
+printf %s "checking for PROTOBUF_C... " >&6; }
 
 if test -n "$PROTOBUF_C_CFLAGS"; then
     pkg_cv_PROTOBUF_C_CFLAGS="$PROTOBUF_C_CFLAGS"
@@ -13955,7 +13955,7 @@ fi
 
 
 if test $pkg_failed = yes; then
-        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+   	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf "%s\n" "no" >&6; }
 
 if $PKG_CONFIG --atleast-pkgconfig-version 0.20; then
@@ -13964,14 +13964,14 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-                PROTOBUF_C_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libprotobuf-c" 2>&1`
+	        PROTOBUF_C_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libprotobuf-c" 2>&1`
         else
-                PROTOBUF_C_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libprotobuf-c" 2>&1`
+	        PROTOBUF_C_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libprotobuf-c" 2>&1`
         fi
-        # Put the nasty error message in config.log where it belongs
-        echo "$PROTOBUF_C_PKG_ERRORS" >&5
+	# Put the nasty error message in config.log where it belongs
+	echo "$PROTOBUF_C_PKG_ERRORS" >&5
 
-        as_fn_error $? "Package requirements (libprotobuf-c) were not met:
+	as_fn_error $? "Package requirements (libprotobuf-c) were not met:
 
 $PROTOBUF_C_PKG_ERRORS
 
@@ -13982,11 +13982,11 @@ Alternatively, you may set the environment variables PROTOBUF_C_CFLAGS
 and PROTOBUF_C_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details." "$LINENO" 5
 elif test $pkg_failed = untried; then
-        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+     	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf "%s\n" "no" >&6; }
-        { { printf "%s\n" "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
+	{ { printf "%s\n" "$as_me:${as_lineno-$LINENO}: error: in '$ac_pwd':" >&5
 printf "%s\n" "$as_me: error: in '$ac_pwd':" >&2;}
-as_fn_error $? "A pkg-config implementation could not be found or is too old.  Make sure it
+as_fn_error $? "The pkg-config script could not be found or is too old.  Make sure it
 is in your PATH or set the PKG_CONFIG environment variable to the full
 path to pkg-config.
 
@@ -13994,11 +13994,11 @@ Alternatively, you may set the environment variables PROTOBUF_C_CFLAGS
 and PROTOBUF_C_LIBS to avoid the need to call pkg-config.
 See the pkg-config man page for more details.
 
-To get a pkg-config implementation, see <http://github.com/pkgconf/pkgconf>.
+To get pkg-config, see <http://pkg-config.freedesktop.org/>.
 See 'config.log' for more details" "$LINENO" 5; }
 else
-        PROTOBUF_C_CFLAGS=$pkg_cv_PROTOBUF_C_CFLAGS
-        PROTOBUF_C_LIBS=$pkg_cv_PROTOBUF_C_LIBS
+	PROTOBUF_C_CFLAGS=$pkg_cv_PROTOBUF_C_CFLAGS
+	PROTOBUF_C_LIBS=$pkg_cv_PROTOBUF_C_LIBS
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
 
@@ -14106,8 +14106,8 @@ if test "x$with_grpc" != xno
 then :
 
 pkg_failed=no
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for libprotobuf-c-grpc" >&5
-printf %s "checking for libprotobuf-c-grpc... " >&6; }
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for PROTOBUF_C_GRPC" >&5
+printf %s "checking for PROTOBUF_C_GRPC... " >&6; }
 
 if test -n "$PROTOBUF_C_GRPC_CFLAGS"; then
     pkg_cv_PROTOBUF_C_GRPC_CFLAGS="$PROTOBUF_C_GRPC_CFLAGS"
@@ -14147,7 +14147,7 @@ fi
 
 
 if test $pkg_failed = yes; then
-        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+   	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf "%s\n" "no" >&6; }
 
 if $PKG_CONFIG --atleast-pkgconfig-version 0.20; then
@@ -14156,24 +14156,24 @@ else
         _pkg_short_errors_supported=no
 fi
         if test $_pkg_short_errors_supported = yes; then
-                PROTOBUF_C_GRPC_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libprotobuf-c-grpc" 2>&1`
+	        PROTOBUF_C_GRPC_PKG_ERRORS=`$PKG_CONFIG --short-errors --print-errors --cflags --libs "libprotobuf-c-grpc" 2>&1`
         else
-                PROTOBUF_C_GRPC_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libprotobuf-c-grpc" 2>&1`
+	        PROTOBUF_C_GRPC_PKG_ERRORS=`$PKG_CONFIG --print-errors --cflags --libs "libprotobuf-c-grpc" 2>&1`
         fi
-        # Put the nasty error message in config.log where it belongs
-        echo "$PROTOBUF_C_GRPC_PKG_ERRORS" >&5
+	# Put the nasty error message in config.log where it belongs
+	echo "$PROTOBUF_C_GRPC_PKG_ERRORS" >&5
 
-        have_grpc=no
+	have_grpc=no
 elif test $pkg_failed = untried; then
-        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+     	{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf "%s\n" "no" >&6; }
-        have_grpc=no
+	have_grpc=no
 else
-        PROTOBUF_C_GRPC_CFLAGS=$pkg_cv_PROTOBUF_C_GRPC_CFLAGS
-        PROTOBUF_C_GRPC_LIBS=$pkg_cv_PROTOBUF_C_GRPC_LIBS
+	PROTOBUF_C_GRPC_CFLAGS=$pkg_cv_PROTOBUF_C_GRPC_CFLAGS
+	PROTOBUF_C_GRPC_LIBS=$pkg_cv_PROTOBUF_C_GRPC_LIBS
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
-        have_grpc=yes
+	have_grpc=yes
 fi
 fi
  if test "$have_grpc" = yes; then

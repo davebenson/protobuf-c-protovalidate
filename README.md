@@ -37,12 +37,17 @@ and the string and bytes formats (`email`, `hostname`, `ip`, `ipv4`, `ipv6`, the
 with the 636 cases of protovalidate's own library tests (`t/validate/format-cases.h`, made by
 `tools/gen-format-cases.py`).
 
-Not yet: CEL (`cel`, `cel_expression`, custom and predefined rules) and `pattern`. A rule that is not
-done is an error when the code is generated, unless you say `skip_cel` or `skip_unsupported`.
+`pattern` is checked by PCRE2 (optional: without it a `pattern` rule is an error of the check, not a
+violation), compiled once and kept, with RE2's choices (UTF-8, `$` only at the end of the text, `\d \w \s` of
+ASCII) and a limit on how long a match may take. A pattern that does not compile is an error when the code is
+generated.
 
-Conformance: 2368 of 2888 cases pass, and every failure is one of the above, or a message that protobuf-c
+Not yet: CEL (`cel`, `cel_expression`, custom and predefined rules), which is an error when the code is
+generated, unless you say `skip_cel`.
+
+Conformance: 2378 of 2888 cases pass, and every failure is one of the above, or a message that protobuf-c
 cannot represent: **groups and delimited encoding** (`features.message_encoding = DELIMITED`), which
-protobuf-c does not have, and strings with a NUL byte (a `char *` has no length). The suite will therefore
+protobuf-c does not have, and strings with a NUL byte (a `char *` has no length). What is left is CEL (468 cases) and 42 cases that protobuf-c cannot do. The suite will therefore
 never pass in full; `conformance/classify.py` sorts the failures by cause and fails if one has no known cause.
 
 ## Build

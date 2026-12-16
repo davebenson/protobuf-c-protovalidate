@@ -71,12 +71,11 @@ Plugin parameters (`--c-validate_out=skip_cel,...:dir`, comma separated):
 
 | parameter | meaning |
 |---|---|
-| `skip_cel` | ignore `cel` / `cel_expression` rules (otherwise they are an error) |
-| `skip_unsupported` | ignore other unsupported rules, with a warning (otherwise an error) |
+| `skip_cel` | ignore `cel` / `cel_expression` and predefined rules (otherwise they are an error) |
 | `validated=a.proto;b.proto` | files whose validators come from another run, to descend into their messages |
 | `broken_as_errors` | a message whose rules are wrong gets a validator that reports `!rules` (an error of the schema), instead of stopping the run; for the conformance executor |
 
-A rule that cannot be honoured is an error by default, so that nothing is silently
+A rule that cannot be honoured (CEL) is an error by default, so that nothing is silently
 unchecked.
 
 ## What is supported (phase 1)
@@ -88,6 +87,7 @@ unchecked.
 * `bool.const`; `enum` (`const`, `defined_only`, `in`, `not_in`)
 * `string` (`const`, `len`, `min_len`, `max_len`, `*_bytes`, `prefix`, `suffix`,
   `contains`, `not_contains`, `in`, `not_in`) and `bytes` (the same, without chars)
+* `pattern` of `string` and `bytes` (PCRE2, optional: see the README of the package)
 * the well-known formats of `string` (`email`, `hostname`, `ip`, `ipv4`, `ipv6`, `uri`, `uri_ref`, `address`,
   `uuid`, `tuuid`, `ulid`, `ip_prefix`, `ip_with_prefixlen` and their v4/v6 forms, `host_and_port`,
   `protobuf_fqn`, `protobuf_dot_fqn`, `well_known_regex`) and of `bytes` (`ip`, `ipv4`, `ipv6`, `uuid`)
@@ -98,7 +98,7 @@ unchecked.
 * nested messages are validated (with the path), `(buf.validate.oneof).required`,
   `(buf.validate.message).oneof`
 
-Not yet: CEL (`cel`, `cel_expression`; out of scope), `pattern`, the `c_package` file option.
+Not yet: CEL (`cel`, `cel_expression`, predefined rules; out of scope for now), the `c_package` file option.
 
 ## Conformance
 

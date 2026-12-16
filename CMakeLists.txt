@@ -22,9 +22,19 @@ int main(void) { return PROTOBUF_C_FIELD_FLAG_MAP; }" PROTOBUF_C_HAS_FEATURES)
 unset(CMAKE_REQUIRED_INCLUDES)
 
 option(BUILD_TESTS "Build the tests (need protoc and protoc-gen-c)" ON)
+option(WITH_PCRE2 "Build `pattern` rules with PCRE2 (without it, a pattern cannot be checked)" ON)
 option(WITH_GRPC "Build the validators for protobuf-c-grpc (needs it, with its poll I/O system)" ON)
 set(PROTOVALIDATE_DIR "" CACHE PATH "checkout of bufbuild/protovalidate, for the conformance test")
 
+set(PCRE2_REQUIRES "")
+if(WITH_PCRE2)
+  pkg_check_modules(PCRE2 IMPORTED_TARGET libpcre2-8)
+  if(PCRE2_FOUND)
+    set(PCRE2_REQUIRES "libpcre2-8")
+  else()
+    message(STATUS "PCRE2 not found: `pattern` rules cannot be checked")
+  endif()
+endif()
 if(WITH_GRPC)
   pkg_check_modules(PROTOBUF_C_GRPC IMPORTED_TARGET libprotobuf-c-grpc)
   if(NOT PROTOBUF_C_GRPC_FOUND)
@@ -38,6 +48,7 @@ function(pv_pc name)
   set(libdir ${CMAKE_INSTALL_FULL_LIBDIR})
   set(includedir ${CMAKE_INSTALL_FULL_INCLUDEDIR})
   set(VERSION ${PROJECT_VERSION})
+  set(PCRE2_REQUIRES ${PCRE2_REQUIRES})
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/lib${name}.pc.in lib${name}.pc @ONLY)
   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lib${name}.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
@@ -45,13 +56,17 @@ endfunction()
 
 # ---- the runtime ----
 add_library(protobuf-c-validate protobuf-c-validate/protobuf-c-validate.c
-  protobuf-c-validate/protobuf-c-validate-formats.c)
+  protobuf-c-validate/protobuf-c-validate-formats.c protobuf-c-validate/protobuf-c-validate-pattern.c)
 # (generated code of a file that imports validate.proto includes descriptor.pb-c.h: installed
 # here, in include/protobuf-c-validate/google/protobuf, next to validate.pb-c.h's own)
 target_include_directories(protobuf-c-validate PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/validate>)
 target_link_libraries(protobuf-c-validate PUBLIC PkgConfig::PROTOBUF_C)
+if(PCRE2_FOUND)
+  target_compile_definitions(protobuf-c-validate PRIVATE PROTOBUF_C_VALIDATE_HAVE_PCRE2=1)
+  target_link_libraries(protobuf-c-validate PUBLIC PkgConfig::PCRE2)
+endif()
 target_compile_options(protobuf-c-validate PRIVATE -Wall -Wextra)
 set_target_properties(protobuf-c-validate PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 0)
 install(TARGETS protobuf-c-validate
@@ -88,6 +103,10 @@ if(PROTOBUF_C_HAS_FEATURES)
   target_include_directories(protoc-gen-c-validate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/validate)
   target_compile_options(protoc-gen-c-validate PRIVATE -Wall -Wextra)
   target_link_libraries(protoc-gen-c-validate PkgConfig::PROTOBUF_C m)
+  if(PCRE2_FOUND)
+    target_compile_definitions(protoc-gen-c-validate PRIVATE PROTOBUF_C_VALIDATE_HAVE_PCRE2=1)
+    target_link_libraries(protoc-gen-c-validate PkgConfig::PCRE2)
+  endif()
   set_source_files_properties(
     validate/buf/validate/validate.pb-c.c validate/google/protobuf/compiler/plugin.pb-c.c
     validate/google/protobuf/descriptor.pb-c.c
@@ -149,7 +168,8 @@ if(BUILD_TESTS AND TARGET protoc-gen-c-validate)
   add_test(NAME validate-formats COMMAND test-validate-formats)
   add_test(NAME validate COMMAND test-validate)
   add_test(NAME validate-plugin COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/t/validate/plugin-errors.sh
-           ${PROTOC} ${PROTOC_GEN_C} $<TARGET_FILE:protoc-gen-c-validate> ${CMAKE_CURRENT_SOURCE_DIR})
+           ${PROTOC} ${PROTOC_GEN_C} $<TARGET_FILE:protoc-gen-c-validate> ${CMAKE_CURRENT_SOURCE_DIR}
+           $<IF:$<BOOL:${PCRE2_FOUND}>,pcre2,>)
   set_tests_properties(validate validate-formats validate-wkt validate-plugin PROPERTIES TIMEOUT 60)
 
   # a service whose messages have rules: the validators of a server and a client

@@ -431,6 +431,72 @@ test_nested(void)
 	puts("validate: nested ok");
 }
 
+/* is the library built with PCRE2? (without it, a pattern cannot be checked, and is an error) */
+static int
+have_pcre2(void)
+{
+	ProtobufCValidatePattern re = PROTOBUF_C_VALIDATE_PATTERN_INIT("a");
+	const char *err = NULL;
+
+	return protobuf_c_validate_pattern_matches(&re, "a", 1, &err) >= 0;
+}
+
+static void
+test_pattern(void)
+{
+	Validatetest__Pat p;
+	char *items[2] = { "xa", "ya" };
+	ProtobufCBinaryData bytes;
+
+	if (!have_pcre2()) {
+		puts("validate: pattern skipped (no PCRE2)");
+		return;
+	}
+	validatetest__pat__init(&p);
+	p.a = "abc";
+	p.ci = "AbC123";
+	p.un = "  x ";
+	bytes.data = (uint8_t *) "ascii";
+	bytes.len = 5;
+	p.b = bytes;
+	EXPECT(validatetest__pat__validate(&p, V), "");
+	p.a = "ab1";
+	EXPECT(validatetest__pat__validate(&p, V), "a:string.pattern");
+	EXPECT_RULE_PATH("string.pattern");
+	p.a = "abc\n";			/* `$` is the end of the text only, as in RE2 */
+	EXPECT(validatetest__pat__validate(&p, V), "a:string.pattern");
+	p.a = "";
+	EXPECT(validatetest__pat__validate(&p, V), "a:string.pattern");
+	p.a = "abc";
+	p.ci = "ab-";
+	EXPECT(validatetest__pat__validate(&p, V), "ci:string.pattern");
+	p.ci = "AbC";
+	p.un = "   ";			/* \S somewhere: not here */
+	EXPECT(validatetest__pat__validate(&p, V), "un:string.pattern");
+	p.un = "  x";
+	bytes.data = (uint8_t *) "\xe4\xbd\xa0";	/* UTF-8, but not ASCII */
+	bytes.len = 3;
+	p.b = bytes;
+	EXPECT(validatetest__pat__validate(&p, V), "b:bytes.pattern");
+	/* bytes that are not text cannot be matched: an error of the check, not a violation */
+	bytes.data = (uint8_t *) "\x99";
+	bytes.len = 1;
+	p.b = bytes;
+	protobuf_c_validation_clear(V);
+	test_assert(validatetest__pat__validate(&p, V) == -1);
+	test_assert(protobuf_c_validation_n_violations(V) == 0);
+	test_assert(protobuf_c_validation_error(V) != NULL &&
+		    strstr(protobuf_c_validation_error(V), "UTF-8") != NULL);
+	bytes.data = (uint8_t *) "ok";
+	bytes.len = 2;
+	p.b = bytes;
+	p.n_items = 2;
+	p.items = items;
+	EXPECT(validatetest__pat__validate(&p, V), "items[1]:string.pattern");
+	EXPECT_RULE_PATH("repeated.items.string.pattern");
+	puts("validate: pattern ok");
+}
+
 static void
 test_pair(void)
 {
@@ -550,6 +616,7 @@ main(void)
 	test_ranges();
 	test_nested();
 	test_pair();
+	test_pattern();
 	test_proto2();
 	test_edition();
 	test_table();

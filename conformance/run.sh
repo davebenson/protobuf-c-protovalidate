@@ -50,12 +50,18 @@ done
 # the executor: the cases' code, a table of their descriptors and validators, the runtime
 sh "$here/gen-table.sh" "$out" > "$work/table.c"
 srcs=$(find "$out" -name '*.pb-c.c' | sort)
+# PCRE2, if there is one: the `pattern` rules
+pcre_cflags= pcre_libs=
+if pkg-config --exists libpcre2-8 2>/dev/null; then
+	pcre_cflags="-DPROTOBUF_C_VALIDATE_HAVE_PCRE2=1 $(pkg-config --cflags libpcre2-8)"
+	pcre_libs=$(pkg-config --libs libpcre2-8)
+fi
 # an rpath for the directories of -L, so that the harness can start the executor without DYLD_* / LD_LIBRARY_PATH
-pbclibs=$(pkg-config --libs libprotobuf-c)
+pbclibs="$(pkg-config --libs libprotobuf-c) $pcre_libs"
 for l in $pbclibs; do case $l in -L*) pbclibs="$pbclibs -Wl,-rpath,${l#-L}";; esac; done
-$CC -O1 -w -I"$here" -I"$out" -I"$top/validate" -I"$top" $(pkg-config --cflags libprotobuf-c) \
+$CC -O1 -w -I"$here" -I"$out" -I"$top/validate" -I"$top" $(pkg-config --cflags libprotobuf-c) $pcre_cflags \
 	"$here/executor.c" "$work/table.c" $srcs "$top/validate/buf/validate/validate.pb-c.c" \
-	"$top/validate/google/protobuf/descriptor.pb-c.c" "$top/protobuf-c-validate/protobuf-c-validate.c" "$top/protobuf-c-validate/protobuf-c-validate-formats.c" \
+	"$top/validate/google/protobuf/descriptor.pb-c.c" "$top/protobuf-c-validate/protobuf-c-validate.c" "$top/protobuf-c-validate/protobuf-c-validate-formats.c" "$top/protobuf-c-validate/protobuf-c-validate-pattern.c" \
 	$pbclibs -lm -o "$work/executor"
 
 python3 "$here/classify.py" "$HARNESS" "$work/executor"

@@ -1,8 +1,9 @@
 #!/bin/sh
 # What protoc-gen-c-validate says of rules that it cannot honour: it fails (so that
 # nothing is silently not checked), with a reason, unless it is told to skip them.
-# usage: plugin-errors.sh PROTOC PROTOC-GEN-C PROTOC-GEN-C-VALIDATE SOURCE-DIR
-protoc=$1 pbc=$2 plugin=$3 src=$4
+# usage: plugin-errors.sh PROTOC PROTOC-GEN-C PROTOC-GEN-C-VALIDATE SOURCE-DIR [pcre2]
+# (the last if the plugin was built with PCRE2, which is what checks the regular expressions)
+protoc=$1 pbc=$2 plugin=$3 src=$4 pcre2=$5
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pcv.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fail=0
@@ -23,9 +24,10 @@ expect_ok() {	# parameter proto
 	if ! run "$1" "$2"; then echo "FAIL: $2 [$1]:"; cat "$tmp/err"; fail=1; fi
 }
 
-expect_fail "" bad-unsupported.proto "not supported yet"
-expect_ok "skip_unsupported" bad-unsupported.proto
+expect_fail "" bad-predefined.proto "CEL rules"
+expect_ok "skip_cel" bad-predefined.proto
 grep -q "ignored" "$tmp/err" || { echo "FAIL: no warning for the skipped rule"; fail=1; }
+[ "$pcre2" = pcre2 ] && expect_fail "" bad-regex.proto "invalid regular expression"
 expect_fail "" bad-cel.proto "CEL rules"
 expect_ok "skip_cel" bad-cel.proto
 expect_fail "" bad-mismatch.proto "not a string"

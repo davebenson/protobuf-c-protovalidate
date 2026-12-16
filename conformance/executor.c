@@ -301,7 +301,11 @@ run_case(const Google__Protobuf__Any *any, TestResult *r)
 	if (fn != NULL)
 		(void) fn(m, v);
 	n = protobuf_c_validation_n_violations(v);
-	if (n == 0) {
+	if (protobuf_c_validation_error(v) != NULL) {
+		/* a rule that could not be checked at all: an error, not a violation */
+		r->result_case = BUF__VALIDATE__CONFORMANCE__HARNESS__TEST_RESULT__RESULT_RUNTIME_ERROR;
+		r->runtime_error = xstrdup(protobuf_c_validation_error(v));
+	} else if (n == 0) {
 		r->result_case = BUF__VALIDATE__CONFORMANCE__HARNESS__TEST_RESULT__RESULT_SUCCESS;
 		r->success = 1;
 	} else if (strcmp(protobuf_c_validation_violation(v, 0)->rule_id, "!rules") == 0) {

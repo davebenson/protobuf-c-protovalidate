@@ -23,6 +23,11 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifdef PROTOBUF_C_VALIDATE_HAVE_PCRE2
+#define PCRE2_CODE_UNIT_WIDTH 8
+#include <pcre2.h>
+#endif
+
 #include "google/protobuf/compiler/plugin.pb-c.h"
 #include "google/protobuf/descriptor.pb-c.h"
 #include "buf/validate/validate.pb-c.h"
@@ -389,7 +394,7 @@ static Enum *enums;
 static size_t n_enums, cap_enums;
 
 static char *param_validated;		/* files that have validators from another run */
-static int skip_cel, skip_unsupported, broken_as_errors;
+static int skip_cel, broken_as_errors;
 
 static int
 in_list(const char *list, const char *name)
@@ -729,26 +734,30 @@ classify(Msg *m, FieldDesc *f, Field *out)
 /* rules: what is supported, and the numbers */
 
 static void
-unsupported(const Field *fld, const char *what)
-{
-	if (skip_unsupported) {
-		warn("%s.%s: %s is not supported yet: ignored", fld->msg->full_name, fld->f->name, what);
-		return;
-	}
-	die("%s.%s: the rule %s is not supported yet by protoc-gen-c-validate "
-	    "(the parameter skip_unsupported ignores such rules)", fld->msg->full_name,
-	    fld->f->name, what);
-}
-
-static void
 cel_unsupported(const char *where)
 {
 	if (skip_cel) {
 		warn("%s: CEL rules are not supported: ignored", where);
 		return;
 	}
-	die("%s: CEL rules (cel, cel_expression) are not supported by protoc-gen-c-validate "
+	die("%s: CEL rules (cel, cel_expression, predefined rules) are not supported by protoc-gen-c-validate "
 	    "(the parameter skip_cel ignores them)", where);
+}
+
+/* Does the message have fields that this program does not know? In rules, those are extensions: the
+ * predefined rules (buf.validate.predefined), which are written in CEL. */
+static int
+rules_have_extensions(const FieldRules *r)
+{
+	const ProtobufCMessage *sub;
+
+	if (r->base.n_unknown_fields > 0)
+		return 1;
+	if (r->type_case == BUF__VALIDATE__FIELD_RULES__TYPE__NOT_SET)
+		return 0;
+	/* the members of the union are all pointers to the message of the kind */
+	sub = (const ProtobufCMessage *) r->any;
+	return sub != NULL && sub->n_unknown_fields > 0;
 }
 
 /* ---- numbers ---- */
@@ -1114,6 +1123,54 @@ strings_text(char *const *a, size_t n)
 	return o.p;
 }
 
+/* A regular expression of the rule: it must compile (with PCRE2, if the plugin has it: the library
+ * that runs it is the same). */
+static void
+check_pattern(const Field *fld, const char *pattern)
+{
+#ifdef PROTOBUF_C_VALIDATE_HAVE_PCRE2
+	int err;
+	PCRE2_SIZE off;
+	pcre2_code *re = pcre2_compile((PCRE2_SPTR) pattern, PCRE2_ZERO_TERMINATED,
+				       PCRE2_UTF | PCRE2_DOLLAR_ENDONLY, &err, &off, NULL);
+
+	if (re == NULL) {
+		PCRE2_UCHAR text[256];
+
+		pcre2_get_error_message(err, text, sizeof text);
+		die("%s.%s: invalid regular expression `%s`: %s", fld->msg->full_name, fld->f->name, pattern,
+		    (char *) text);
+	}
+	pcre2_code_free(re);
+#else
+	(void) fld; (void) pattern;
+#endif
+}
+
+/* the pattern rule of a string or bytes: `text` is the string at `str`, `len` of them */
+static void
+emit_pattern(Str *o, int ind, const char *pattern, const char *id, const char *msg_fmt, const char *str, const char *len)
+{
+	char *lit = c_literal(pattern, strlen(pattern)), words[600];
+	int n = 0;
+
+	snprintf(words, sizeof words, msg_fmt, pattern);
+	P(o, ind, "{");
+	P(o, ind + 1, "static ProtobufCValidatePattern re = PROTOBUF_C_VALIDATE_PATTERN_INIT(%s);", lit);
+	P(o, ind + 1, "const char *err = NULL;");
+	P(o, ind + 1, "int ok = protobuf_c_validate_pattern_matches(&re, %s, %s, &err);", str, len);
+	P(o, ind + 1, "if (ok < 0) {");
+	P(o, ind + 2, "protobuf_c_validation_set_error(v, err);");
+	P(o, ind + 2, "return -1;");
+	P(o, ind + 1, "}");
+	P(o, ind + 1, "if (!ok) {");
+	emit_fail(o, ind + 2, id, words);
+	P(o, ind + 1, "}");
+	P(o, ind, "}");
+	(void) n;
+	free(lit);
+}
+
 /* the well-known formats of strings: the rule, what it checks (a C expression on `s`), and what the
  * rule's words call the thing; a value that is empty has its own id and words (not for uri_ref) */
 typedef struct {
@@ -1237,7 +1294,7 @@ emit_string_rules(Str *o, int ind, const Field *fld, const Value *val,
 	size_t i;
 
 	if (r->pattern != NULL)
-		unsupported(fld, "string.pattern");
+		check_pattern(fld, r->pattern);
 	P(o, ind, "{");
 	P(o, ind + 1, "const char *s = %s != NULL ? %s : \"\";", val->expr, val->expr);
 	if (r->has_len || r->has_min_len || r->has_max_len)
@@ -1321,6 +1378,8 @@ emit_string_rules(Str *o, int ind, const Field *fld, const Value *val,
 		P(o, ind + 1, "}");
 		free(lit);
 	}
+	if (r->pattern != NULL)
+		emit_pattern(o, ind + 1, r->pattern, "string.pattern", "does not match regex pattern `%s`", "s", "strlen(s)");
 	emit_string_well_known(o, ind + 1, r);
 	if (r->n_in > 0) {
 		Str e = { 0 };
@@ -1383,7 +1442,7 @@ emit_bytes_rules(Str *o, int ind, const Field *fld, const Value *val,
 	size_t i;
 
 	if (r->pattern != NULL)
-		unsupported(fld, "bytes.pattern");
+		check_pattern(fld, r->pattern);
 	P(o, ind, "{");
 	P(o, ind + 1, "ProtobufCBinaryData b = %s;", val->expr);
 	if (r->has_const_) {
@@ -1439,6 +1498,15 @@ emit_bytes_rules(Str *o, int ind, const Field *fld, const Value *val,
 		emit_fail(o, ind + 2, "bytes.contains", msg);
 		P(o, ind + 1, "}");
 		free(lit); free(hex);
+	}
+	if (r->pattern != NULL) {
+		/* a regular expression is of text: bytes that are not UTF-8 cannot be matched at all */
+		P(o, ind + 1, "if (!protobuf_c_validate_is_utf8((const char *) b.data, b.len)) {");
+		P(o, ind + 2, "protobuf_c_validation_set_error(v, \"value must be valid UTF-8 to apply regexp\");");
+		P(o, ind + 2, "return -1;");
+		P(o, ind + 1, "}");
+		emit_pattern(o, ind + 1, r->pattern, "bytes.pattern", "must match regex pattern `%s`",
+			     "(const char *) b.data", "b.len");
 	}
 	{
 		struct { int kase, on; const char *name, *check, *what; } wk[] = {
@@ -2233,7 +2301,7 @@ emit_field(Str *o, const Field *fld)
 
 	if (ignore_always(r))
 		return;
-	if (r != NULL && (r->n_cel > 0 || r->n_cel_expression > 0))
+	if (r != NULL && (r->n_cel > 0 || r->n_cel_expression > 0 || rules_have_extensions(r)))
 		cel_unsupported(fld->msg->full_name);
 	/* a message that has a validator is descended into even without rules */
 	if (!rules_have_checks(r) &&
@@ -2860,13 +2928,13 @@ main(void)
 			if (strcmp(tok, "skip_cel") == 0)
 				skip_cel = 1;
 			else if (strcmp(tok, "skip_unsupported") == 0)
-				skip_unsupported = 1;
+				;		/* nothing is left that is unsupported but CEL: kept for old command lines */
 			else if (strcmp(tok, "broken_as_errors") == 0)
 				broken_as_errors = 1;
 			else if (strncmp(tok, "validated=", 10) == 0)
 				param_validated = xstrdup(tok + 10);
 			else if (tok[0] != 0)
-				die("unknown parameter `%s` (skip_cel, skip_unsupported, broken_as_errors, validated=a.proto;b.proto)", tok);
+				die("unknown parameter `%s` (skip_cel, broken_as_errors, validated=a.proto;b.proto)", tok);
 			tok = comma;
 		}
 	}

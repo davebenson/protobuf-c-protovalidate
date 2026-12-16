@@ -7,5 +7,6 @@ Name: libprotobuf-c-validate
 Description: Runtime of the validators that protoc-gen-c-validate makes (protovalidate rules)
 Version: @VERSION@
 Requires: libprotobuf-c
+Requires.private: @PCRE2_REQUIRES@
 Libs: -L${libdir} -lprotobuf-c-validate
 Cflags: -I${includedir} -I${includedir}/protobuf-c-validate
