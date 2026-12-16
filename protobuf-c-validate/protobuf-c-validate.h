@@ -138,6 +138,25 @@ int protobuf_c_validate_unique_bool(const protobuf_c_boolean *a, size_t n);
 int protobuf_c_validate_unique_string(char *const *a, size_t n);
 int protobuf_c_validate_unique_bytes(const ProtobufCBinaryData *a, size_t n);
 
+/* ---- the well-known types: Duration and Timestamp (seconds and nanos), FieldMask ---- */
+
+/** -1, 0 or 1 as the time (seconds, nanos) of the first is before, the same as, or after the second's. */
+int protobuf_c_validate_cmp_time(int64_t s1, int32_t n1, int64_t s2, int32_t n2);
+/** The same for the time now (the system clock, or what protobuf_c_validate_set_now() says). */
+int protobuf_c_validate_cmp_now(int64_t seconds, int32_t nanos);
+/** Is the timestamp within `within` (seconds, nanos) of now, either way? */
+int protobuf_c_validate_time_within(int64_t seconds, int32_t nanos, int64_t within_s, int32_t within_n);
+/** Replace the clock that `lt_now`, `gt_now` and `within` read, for tests (NULL: the system's). */
+void protobuf_c_validate_set_now(void (*now)(int64_t *seconds, int32_t *nanos));
+/** Are the two lists of strings the same? */
+int protobuf_c_validate_strings_equal(char *const *a, size_t n, const char *const *b, size_t m);
+/** Is every path of the mask `paths` one of `allowed` or below one (`a.b` is below `a`)? */
+int protobuf_c_validate_paths_in(char *const *paths, size_t n, const char *const *allowed, size_t m);
+/** Is no path of the mask one of `blocked` or below one? */
+int protobuf_c_validate_paths_not_in(char *const *paths, size_t n, const char *const *blocked, size_t m);
+/** Is `s` one of the `n` strings? */
+int protobuf_c_validate_string_in(const char *s, const char *const *list, size_t n);
+
 /* ---- the string formats of protovalidate: 1 if `s` has the format, else 0 ---- */
 
 /** isEmail(): the "valid" email address of the HTML standard (atext, `@`, a domain of labels). */

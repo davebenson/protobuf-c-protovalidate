@@ -1566,6 +1566,398 @@ static int dep_generated(FileDesc *dep);
 static void emit_value(Str *o, int ind, const Field *fld, const Value *val, const FieldRules *r,
 		       int in_container);
 
+/* ------------------------------------------------------------------ */
+/* the well-known types: Duration, Timestamp, Any, FieldMask */
+
+typedef struct {
+	int has;
+	int64_t s;
+	int32_t n;
+} TimeLit;
+
+static TimeLit
+time_of(int has, int64_t s, int32_t n)
+{
+	TimeLit t;
+
+	t.has = has;
+	t.s = s;
+	t.n = n;
+	return t;
+}
+
+static int
+time_cmp(TimeLit a, TimeLit b)
+{
+	if (a.s != b.s)
+		return a.s < b.s ? -1 : 1;
+	return a.n < b.n ? -1 : a.n > b.n;
+}
+
+/* a Duration as CEL writes it: 1s, 1.5s, -2s */
+static char *
+duration_text(TimeLit d)
+{
+	Str o = { 0 };
+	int64_t s = d.s;
+	int32_t n = d.n;
+
+	if (s < 0 || n < 0) {
+		str_put(&o, "-", 1);
+		s = s < 0 ? -s : s;
+		n = n < 0 ? -n : n;
+	}
+	str_printf(&o, "%lld", (long long) s);
+	if (n != 0) {
+		char frac[16];
+		size_t len;
+
+		snprintf(frac, sizeof frac, "%09d", (int) n);
+		len = strlen(frac);
+		while (len > 0 && frac[len - 1] == '0')
+			frac[--len] = 0;
+		str_printf(&o, ".%s", frac);
+	}
+	str_put(&o, "s", 1);
+	return o.p;
+}
+
+/* a Timestamp as RFC 3339 */
+static char *
+timestamp_text(TimeLit t)
+{
+	Str o = { 0 };
+	int64_t days = t.s / 86400, rem = t.s % 86400, y, era, doe, yoe, doy, mp, d, m;
+
+	if (rem < 0) {
+		rem += 86400;
+		days--;
+	}
+	/* civil from days (Howard Hinnant) */
+	days += 719468;
+	era = (days >= 0 ? days : days - 146096) / 146097;
+	doe = days - era * 146097;
+	yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	y = yoe + era * 400;
+	doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	mp = (5 * doy + 2) / 153;
+	d = doy - (153 * mp + 2) / 5 + 1;
+	m = mp < 10 ? mp + 3 : mp - 9;
+	if (m <= 2)
+		y++;
+	str_printf(&o, "%04lld-%02lld-%02lldT%02lld:%02lld:%02lld", (long long) y, (long long) m, (long long) d,
+		   (long long) (rem / 3600), (long long) (rem % 3600 / 60), (long long) (rem % 60));
+	if (t.n != 0) {
+		char frac[16];
+		size_t len;
+
+		snprintf(frac, sizeof frac, "%09d", (int) t.n);
+		len = strlen(frac);
+		while (len > 0 && frac[len - 1] == '0')
+			frac[--len] = 0;
+		str_printf(&o, ".%s", frac);
+	}
+	str_put(&o, "Z", 1);
+	return o.p;
+}
+
+static char *
+time_literal(TimeLit t)
+{
+	Str o = { 0 };
+
+	if (t.s == INT64_MIN)
+		str_puts(&o, "INT64_MIN");
+	else
+		str_printf(&o, "INT64_C(%lld)", (long long) t.s);
+	str_printf(&o, ", %d", (int) t.n);
+	return o.p;
+}
+
+typedef struct {
+	const char *kind;		/* "duration", "timestamp" */
+	int is_timestamp;
+	TimeLit cst, lt, lte, gt, gte, within;
+	int lt_now, gt_now;
+	size_t n_in, n_not_in;
+	TimeLit *in, *not_in;
+} TimeRules;
+
+static void
+emit_time_rules(Str *o, int ind, const Value *val, const TimeRules *tr)
+{
+	char id[80], msg[400], *t1, *t2;
+	char c_up[64], c_lo[64];
+	int has_up = tr->lt.has || tr->lte.has, has_lo = tr->gt.has || tr->gte.has;
+	TimeLit up = tr->lt.has ? tr->lt : tr->lte, lo = tr->gt.has ? tr->gt : tr->gte;
+	char *(*text)(TimeLit) = tr->is_timestamp ? timestamp_text : duration_text;
+	size_t i;
+
+	(void) c_up; (void) c_lo;
+	P(o, ind, "if (%s != NULL) {", val->expr);
+	ind++;
+	P(o, ind, "int64_t xs = (%s)->seconds;", val->expr);
+	P(o, ind, "int32_t xn = (%s)->nanos;", val->expr);
+	if (tr->cst.has) {
+		char *lit = time_literal(tr->cst);
+
+		t1 = text(tr->cst);
+		P(o, ind, "if (protobuf_c_validate_cmp_time(xs, xn, %s) != 0) {", lit);
+		snprintf(id, sizeof id, "%s.const", tr->kind);
+		snprintf(msg, sizeof msg, "must equal %s", t1);
+		emit_fail(o, ind + 1, id, msg);
+		P(o, ind, "}");
+		free(lit); free(t1);
+	}
+	if (has_up || has_lo) {
+		char above[200] = "", below[200] = "", rid[40];
+		char *ul = has_up ? time_literal(up) : NULL, *ll = has_lo ? time_literal(lo) : NULL;
+		char *ut = has_up ? text(up) : NULL, *lt_ = has_lo ? text(lo) : NULL;
+
+		if (has_up)
+			snprintf(above, sizeof above, "protobuf_c_validate_cmp_time(xs, xn, %s) %s 0", ul, tr->lt.has ? ">=" : ">");
+		if (has_lo)
+			snprintf(below, sizeof below, "protobuf_c_validate_cmp_time(xs, xn, %s) %s 0", ll, tr->gt.has ? "<=" : "<");
+		if (has_up && has_lo) {
+			int exclusive = time_cmp(up, lo) < 0;
+
+			snprintf(rid, sizeof rid, "%s_%s%s", tr->gt.has ? "gt" : "gte", tr->lt.has ? "lt" : "lte",
+				 exclusive ? "_exclusive" : "");
+			snprintf(id, sizeof id, "%s.%s", tr->kind, rid);
+			snprintf(msg, sizeof msg, "must be %s %s %s %s %s",
+				 tr->gt.has ? "greater than" : "greater than or equal to", lt_,
+				 exclusive ? "or" : "and", tr->lt.has ? "less than" : "less than or equal to", ut);
+			P(o, ind, "if ((%s) %s (%s)) {", above, exclusive ? "&&" : "||", below);
+		} else if (has_up) {
+			snprintf(id, sizeof id, "%s.%s", tr->kind, tr->lt.has ? "lt" : "lte");
+			snprintf(msg, sizeof msg, "must be %s %s", tr->lt.has ? "less than" : "less than or equal to", ut);
+			P(o, ind, "if (%s) {", above);
+		} else {
+			snprintf(id, sizeof id, "%s.%s", tr->kind, tr->gt.has ? "gt" : "gte");
+			snprintf(msg, sizeof msg, "must be %s %s",
+				 tr->gt.has ? "greater than" : "greater than or equal to", lt_);
+			P(o, ind, "if (%s) {", below);
+		}
+		emit_fail(o, ind + 1, id, msg);
+		P(o, ind, "}");
+		free(ul); free(ll); free(ut); free(lt_);
+	}
+	if (tr->lt_now) {
+		P(o, ind, "if (protobuf_c_validate_cmp_now(xs, xn) > 0) {");
+		emit_fail(o, ind + 1, "timestamp.lt_now", "must be less than now");
+		P(o, ind, "}");
+	}
+	if (tr->gt_now) {
+		P(o, ind, "if (protobuf_c_validate_cmp_now(xs, xn) < 0) {");
+		emit_fail(o, ind + 1, "timestamp.gt_now", "must be greater than now");
+		P(o, ind, "}");
+	}
+	if (tr->within.has) {
+		char *lit = time_literal(tr->within);
+
+		t1 = duration_text(tr->within);
+		P(o, ind, "if (!protobuf_c_validate_time_within(xs, xn, %s)) {", lit);
+		snprintf(msg, sizeof msg, "must be within %s of now", t1);
+		emit_fail(o, ind + 1, "timestamp.within", msg);
+		P(o, ind, "}");
+		free(lit); free(t1);
+	}
+	for (i = 0; i < 2; i++) {
+		size_t n = i == 0 ? tr->n_in : tr->n_not_in, k;
+		const TimeLit *list = i == 0 ? tr->in : tr->not_in;
+		Str e = { 0 }, l = { 0 };
+
+		if (n == 0)
+			continue;
+		str_put(&l, "[", 1);
+		for (k = 0; k < n; k++) {
+			char *lit = time_literal(list[k]);
+
+			t2 = text(list[k]);
+			str_printf(&e, "%sprotobuf_c_validate_cmp_time(xs, xn, %s) == 0", k ? " || " : "", lit);
+			str_printf(&l, "%s%s", k ? ", " : "", t2);
+			free(lit); free(t2);
+		}
+		str_put(&l, "]", 1);
+		snprintf(id, sizeof id, "%s.%s", tr->kind, i == 0 ? "in" : "not_in");
+		{
+			char *m = xmalloc(l.n + 40);
+
+			sprintf(m, "must %sbe in list %s", i == 0 ? "" : "not ", l.p);
+			P(o, ind, i == 0 ? "if (!(%s)) {" : "if (%s) {", e.p);
+			emit_fail(o, ind + 1, id, m);
+			P(o, ind, "}");
+			free(m);
+		}
+		free(e.p); free(l.p);
+	}
+	ind--;
+	P(o, ind, "}");
+}
+
+/* a C array of string literals, `name`, of the strings; and the same as text for a message */
+static void
+emit_string_array(Str *o, int ind, const char *name, char *const *a, size_t n)
+{
+	Str e = { 0 };
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		char *lit = c_literal(a[i], strlen(a[i]));
+
+		str_printf(&e, "%s%s", i ? ", " : "", lit);
+		free(lit);
+	}
+	P(o, ind, "static const char *const %s[] = { %s };", name, n ? e.p : "NULL");
+	free(e.p);
+}
+
+static void
+emit_any_rules(Str *o, int ind, const Value *val, const Buf__Validate__AnyRules *r)
+{
+	char *l, *m;
+
+	if (r->n_in == 0 && r->n_not_in == 0)
+		return;
+	P(o, ind, "if (%s != NULL) {", val->expr);
+	P(o, ind + 1, "const char *u = (%s)->type_url != NULL ? (%s)->type_url : \"\";", val->expr, val->expr);
+	if (r->n_in > 0) {
+		l = strings_text(r->in, r->n_in);
+		m = xmalloc(strlen(l) + 48);
+		sprintf(m, "type URL must be in the allow list %s", l);
+		emit_string_array(o, ind + 1, "allowed", r->in, r->n_in);
+		P(o, ind + 1, "if (!protobuf_c_validate_string_in(u, allowed, %zu)) {", r->n_in);
+		emit_fail(o, ind + 2, "any.in", m);
+		P(o, ind + 1, "}");
+		free(l); free(m);
+	}
+	if (r->n_not_in > 0) {
+		l = strings_text(r->not_in, r->n_not_in);
+		m = xmalloc(strlen(l) + 48);
+		sprintf(m, "type URL must not be in the block list %s", l);
+		emit_string_array(o, ind + 1, "blocked", r->not_in, r->n_not_in);
+		P(o, ind + 1, "if (protobuf_c_validate_string_in(u, blocked, %zu)) {", r->n_not_in);
+		emit_fail(o, ind + 2, "any.not_in", m);
+		P(o, ind + 1, "}");
+		free(l); free(m);
+	}
+	P(o, ind, "}");
+}
+
+static void
+emit_field_mask_rules(Str *o, int ind, const Value *val, const Buf__Validate__FieldMaskRules *r)
+{
+	char *l, *m;
+
+	if (r->const_ == NULL && r->n_in == 0 && r->n_not_in == 0)
+		return;
+	P(o, ind, "if (%s != NULL) {", val->expr);
+	if (r->const_ != NULL) {
+		l = strings_text(r->const_->paths, r->const_->n_paths);
+		m = xmalloc(strlen(l) + 32);
+		sprintf(m, "must equal paths %s", l);
+		emit_string_array(o, ind + 1, "want", r->const_->paths, r->const_->n_paths);
+		P(o, ind + 1, "if (!protobuf_c_validate_strings_equal((%s)->paths, (%s)->n_paths, want, %zu)) {",
+		  val->expr, val->expr, r->const_->n_paths);
+		emit_fail(o, ind + 2, "field_mask.const", m);
+		P(o, ind + 1, "}");
+		free(l); free(m);
+	}
+	if (r->n_in > 0) {
+		l = strings_text(r->in, r->n_in);
+		m = xmalloc(strlen(l) + 40);
+		sprintf(m, "must only contain paths in %s", l);
+		emit_string_array(o, ind + 1, "allowed", r->in, r->n_in);
+		P(o, ind + 1, "if (!protobuf_c_validate_paths_in((%s)->paths, (%s)->n_paths, allowed, %zu)) {",
+		  val->expr, val->expr, r->n_in);
+		emit_fail(o, ind + 2, "field_mask.in", m);
+		P(o, ind + 1, "}");
+		free(l); free(m);
+	}
+	if (r->n_not_in > 0) {
+		l = strings_text(r->not_in, r->n_not_in);
+		m = xmalloc(strlen(l) + 48);
+		sprintf(m, "must not contain any paths in %s", l);
+		emit_string_array(o, ind + 1, "blocked", r->not_in, r->n_not_in);
+		P(o, ind + 1, "if (!protobuf_c_validate_paths_not_in((%s)->paths, (%s)->n_paths, blocked, %zu)) {",
+		  val->expr, val->expr, r->n_not_in);
+		emit_fail(o, ind + 2, "field_mask.not_in", m);
+		P(o, ind + 1, "}");
+		free(l); free(m);
+	}
+	P(o, ind, "}");
+}
+
+/* the rules of a well-known type go with the one type: else the rules are for another field */
+static void
+check_wkt_type(const Field *fld, const Value *val, const char *full_name, const char *rules)
+{
+	if (val->type != T_MESSAGE || val->msg == NULL || strcmp(val->msg->full_name, full_name) != 0)
+		die("%s.%s: mismatched rule type and field type: %s rules are for a %s", fld->msg->full_name,
+		    fld->f->name, rules, full_name);
+}
+
+#define DUR(d) ((d) != NULL ? time_of(1, (d)->seconds, (d)->nanos) : time_of(0, 0, 0))
+
+static void
+emit_duration_rules(Str *o, int ind, const Field *fld, const Value *val, const Buf__Validate__DurationRules *r)
+{
+	TimeRules tr;
+	size_t i;
+
+	check_wkt_type(fld, val, "google.protobuf.Duration", "duration");
+	memset(&tr, 0, sizeof tr);
+	tr.kind = "duration";
+	tr.cst = DUR(r->const_);
+	if (r->less_than_case == BUF__VALIDATE__DURATION_RULES__LESS_THAN_LT)
+		tr.lt = DUR(r->lt);
+	if (r->less_than_case == BUF__VALIDATE__DURATION_RULES__LESS_THAN_LTE)
+		tr.lte = DUR(r->lte);
+	if (r->greater_than_case == BUF__VALIDATE__DURATION_RULES__GREATER_THAN_GT)
+		tr.gt = DUR(r->gt);
+	if (r->greater_than_case == BUF__VALIDATE__DURATION_RULES__GREATER_THAN_GTE)
+		tr.gte = DUR(r->gte);
+	tr.n_in = r->n_in;
+	tr.in = xmalloc(r->n_in * sizeof *tr.in);
+	for (i = 0; i < r->n_in; i++)
+		tr.in[i] = DUR(r->in[i]);
+	tr.n_not_in = r->n_not_in;
+	tr.not_in = xmalloc(r->n_not_in * sizeof *tr.not_in);
+	for (i = 0; i < r->n_not_in; i++)
+		tr.not_in[i] = DUR(r->not_in[i]);
+	emit_time_rules(o, ind, val, &tr);
+}
+
+static void
+emit_timestamp_rules(Str *o, int ind, const Field *fld, const Value *val, const Buf__Validate__TimestampRules *r)
+{
+	TimeRules tr;
+
+	check_wkt_type(fld, val, "google.protobuf.Timestamp", "timestamp");
+	memset(&tr, 0, sizeof tr);
+	tr.kind = "timestamp";
+	tr.is_timestamp = 1;
+	tr.cst = DUR(r->const_);
+	tr.within = DUR(r->within);
+	if (r->less_than_case == BUF__VALIDATE__TIMESTAMP_RULES__LESS_THAN_LT)
+		tr.lt = DUR(r->lt);
+	if (r->less_than_case == BUF__VALIDATE__TIMESTAMP_RULES__LESS_THAN_LTE)
+		tr.lte = DUR(r->lte);
+	if (r->less_than_case == BUF__VALIDATE__TIMESTAMP_RULES__LESS_THAN_LT_NOW)
+		tr.lt_now = r->lt_now;
+	if (r->greater_than_case == BUF__VALIDATE__TIMESTAMP_RULES__GREATER_THAN_GT)
+		tr.gt = DUR(r->gt);
+	if (r->greater_than_case == BUF__VALIDATE__TIMESTAMP_RULES__GREATER_THAN_GTE)
+		tr.gte = DUR(r->gte);
+	if (r->greater_than_case == BUF__VALIDATE__TIMESTAMP_RULES__GREATER_THAN_GT_NOW)
+		tr.gt_now = r->gt_now;
+	if (!tr.cst.has && !tr.lt.has && !tr.lte.has && !tr.gt.has && !tr.gte.has && !tr.lt_now &&
+	    !tr.gt_now && !tr.within.has)
+		return;
+	emit_time_rules(o, ind, val, &tr);
+}
+
+
 /* `x` is the value, of the C type for the rule kind */
 static void
 emit_scalar_check(Str *o, int ind, const Field *fld, const Value *val, const FieldRules *r)
@@ -1608,16 +2000,18 @@ emit_scalar_check(Str *o, int ind, const Field *fld, const Value *val, const Fie
 		emit_enum_rules(o, ind, fld, val, r->enum_);
 		return;
 	case BUF__VALIDATE__FIELD_RULES__TYPE_ANY:
-		unsupported(fld, "any rules");
+		check_wkt_type(fld, val, "google.protobuf.Any", "any");
+		emit_any_rules(o, ind, val, r->any);
 		return;
 	case BUF__VALIDATE__FIELD_RULES__TYPE_DURATION:
-		unsupported(fld, "duration rules");
+		emit_duration_rules(o, ind, fld, val, r->duration);
 		return;
 	case BUF__VALIDATE__FIELD_RULES__TYPE_TIMESTAMP:
-		unsupported(fld, "timestamp rules");
+		emit_timestamp_rules(o, ind, fld, val, r->timestamp);
 		return;
 	case BUF__VALIDATE__FIELD_RULES__TYPE_FIELD_MASK:
-		unsupported(fld, "field_mask rules");
+		check_wkt_type(fld, val, "google.protobuf.FieldMask", "field_mask");
+		emit_field_mask_rules(o, ind, val, r->field_mask);
 		return;
 	default:
 		break;
@@ -1653,6 +2047,7 @@ emit_scalar_check(Str *o, int ind, const Field *fld, const Value *val, const Fie
 	emit_num_rules(o, ind + 1, val, &nr, nr.name);
 	P(o, ind, "}");
 }
+
 
 /* does a value of this field need any code (rules, or a message to descend into) */
 static int

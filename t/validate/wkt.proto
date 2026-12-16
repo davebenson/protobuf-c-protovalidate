@@ -1,0 +1,27 @@
+// Rules of the well-known types: Duration, Timestamp, Any and FieldMask.
+syntax = "proto3";
+
+package validatetest.wkt;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message W {
+  google.protobuf.Duration d = 1 [(buf.validate.field).duration = {gt: {seconds: 0}, lte: {seconds: 10, nanos: 500000000}}];
+  google.protobuf.Duration dx = 2 [(buf.validate.field).duration = {gte: {seconds: 20}, lt: {seconds: 10}}];
+  google.protobuf.Duration dc = 3 [(buf.validate.field).duration.const = {seconds: 5}];
+  google.protobuf.Duration din = 4 [(buf.validate.field).duration = {in: [{seconds: 1}, {seconds: 2}]}];
+  google.protobuf.Timestamp past = 5 [(buf.validate.field).timestamp.lt_now = true];
+  google.protobuf.Timestamp future = 6 [(buf.validate.field).timestamp.gt_now = true];
+  google.protobuf.Timestamp near = 7 [(buf.validate.field).timestamp.within = {seconds: 60}];
+  google.protobuf.Timestamp tr = 8 [(buf.validate.field).timestamp = {gte: {seconds: 1000}, lt: {seconds: 2000}}];
+  google.protobuf.Any a1 = 9 [(buf.validate.field).any.in = "type.googleapis.com/a.B"];
+  google.protobuf.Any a2 = 10 [(buf.validate.field).any.not_in = "type.googleapis.com/a.C"];
+  google.protobuf.FieldMask fm1 = 11 [(buf.validate.field).field_mask = {in: ["a", "b.c"]}];
+  google.protobuf.FieldMask fm2 = 12 [(buf.validate.field).field_mask.not_in = "x"];
+  google.protobuf.FieldMask fm3 = 13 [(buf.validate.field).field_mask.const = {paths: ["a", "b"]}];
+  repeated google.protobuf.Duration items = 14 [(buf.validate.field).repeated.items.duration.lt = {seconds: 5}];
+}

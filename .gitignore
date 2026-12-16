@@ -23,6 +23,8 @@ Makefile.in
 /protoc-gen-c-validate
 /t/validate/test-validate
 /t/validate/test-validate-formats
+/t/validate/test-validate-wkt
+/t/validate/wkt*.pb-c.[ch]
 /t/validate/test-validate-grpc
 /t/validate/*.stamp
 /t/validate/plugin-errors.test

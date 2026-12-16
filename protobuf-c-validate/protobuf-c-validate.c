@@ -562,3 +562,132 @@ protobuf_c_validate_is_default(const ProtobufCMessageDescriptor *d, unsigned id,
 			return d->fields[i].default_value == value;
 	return 0;
 }
+
+/* ---- time ---- */
+
+#include <time.h>
+
+int
+protobuf_c_validate_cmp_time(int64_t s1, int32_t n1, int64_t s2, int32_t n2)
+{
+	if (s1 != s2)
+		return s1 < s2 ? -1 : 1;
+	return n1 < n2 ? -1 : n1 > n2;
+}
+
+static void (*now_fn)(int64_t *, int32_t *);
+
+void
+protobuf_c_validate_set_now(void (*now)(int64_t *seconds, int32_t *nanos))
+{
+	now_fn = now;
+}
+
+static void
+current_time(int64_t *s, int32_t *n)
+{
+	struct timespec ts;
+
+	if (now_fn != NULL) {
+		now_fn(s, n);
+		return;
+	}
+	clock_gettime(CLOCK_REALTIME, &ts);
+	*s = (int64_t) ts.tv_sec;
+	*n = (int32_t) ts.tv_nsec;
+}
+
+int
+protobuf_c_validate_cmp_now(int64_t seconds, int32_t nanos)
+{
+	int64_t s;
+	int32_t n;
+
+	current_time(&s, &n);
+	return protobuf_c_validate_cmp_time(seconds, nanos, s, n);
+}
+
+int
+protobuf_c_validate_time_within(int64_t seconds, int32_t nanos, int64_t within_s, int32_t within_n)
+{
+	int64_t s, ds;
+	int32_t n, dn;
+
+	current_time(&s, &n);
+	ds = seconds - s;
+	dn = nanos - n;
+	if (dn < 0) {
+		ds--;
+		dn += 1000000000;
+	}
+	if (ds < 0) {			/* the distance, whichever way */
+		ds = -ds - 1;
+		dn = dn == 0 ? 0 : 1000000000 - dn;
+		if (dn == 0)
+			ds++;
+	}
+	return protobuf_c_validate_cmp_time(ds, dn, within_s, within_n) <= 0;
+}
+
+/* ---- strings and field masks ---- */
+
+int
+protobuf_c_validate_string_in(const char *s, const char *const *list, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (strcmp(s, list[i]) == 0)
+			return 1;
+	return 0;
+}
+
+int
+protobuf_c_validate_strings_equal(char *const *a, size_t n, const char *const *b, size_t m)
+{
+	size_t i;
+
+	if (n != m)
+		return 0;
+	for (i = 0; i < n; i++)
+		if (strcmp(a[i], b[i]) != 0)
+			return 0;
+	return 1;
+}
+
+/* is `p` one of the `n` paths or below one (`p` starts with it and a dot)? */
+static int
+path_covered(const char *p, const char *const *list, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		size_t len = strlen(list[i]);
+
+		if (strcmp(p, list[i]) == 0 || (strncmp(p, list[i], len) == 0 && p[len] == '.'))
+			return 1;
+	}
+	return 0;
+}
+
+int
+protobuf_c_validate_paths_in(char *const *paths, size_t n, const char *const *allowed, size_t m)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (!path_covered(paths[i], allowed, m))
+			return 0;
+	return 1;
+}
+
+int
+protobuf_c_validate_paths_not_in(char *const *paths, size_t n, const char *const *blocked, size_t m)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if (path_covered(paths[i], blocked, m))
+			return 0;
+	return 1;
+}

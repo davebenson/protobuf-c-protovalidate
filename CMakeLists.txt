@@ -128,6 +128,21 @@ if(BUILD_TESTS AND TARGET protoc-gen-c-validate)
   target_include_directories(test-validate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/t ${CMAKE_CURRENT_SOURCE_DIR}/validate ${VT})
   target_link_libraries(test-validate protobuf-c-validate m)
+  set(VWKT ${VT}/wkt.pb-c.c ${VT}/wkt.pb-c.h ${VT}/wkt.validate.pb-c.c ${VT}/wkt.validate.pb-c.h)
+  add_custom_command(
+    OUTPUT ${VWKT}
+    COMMAND ${PROTOC} --plugin=protoc-gen-c=${PROTOC_GEN_C}
+            --plugin=protoc-gen-c-validate=$<TARGET_FILE:protoc-gen-c-validate>
+            -I${CMAKE_CURRENT_SOURCE_DIR}/t/validate -I${CMAKE_CURRENT_SOURCE_DIR}/validate
+            --c_out=${VT} --c-validate_out=${VT} wkt.proto
+    DEPENDS t/validate/wkt.proto validate/buf/validate/validate.proto protoc-gen-c-validate)
+  add_executable(test-validate-wkt t/validate/wkt-test.c ${VWKT}
+    validate/google/protobuf/any.pb-c.c validate/google/protobuf/duration.pb-c.c
+    validate/google/protobuf/timestamp.pb-c.c validate/google/protobuf/field_mask.pb-c.c)
+  target_include_directories(test-validate-wkt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/t ${CMAKE_CURRENT_SOURCE_DIR}/validate ${VT})
+  target_link_libraries(test-validate-wkt protobuf-c-validate)
+  add_test(NAME validate-wkt COMMAND test-validate-wkt)
   add_executable(test-validate-formats t/validate/formats-test.c)
   target_include_directories(test-validate-formats PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/t)
   target_link_libraries(test-validate-formats protobuf-c-validate)
@@ -135,7 +150,7 @@ if(BUILD_TESTS AND TARGET protoc-gen-c-validate)
   add_test(NAME validate COMMAND test-validate)
   add_test(NAME validate-plugin COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/t/validate/plugin-errors.sh
            ${PROTOC} ${PROTOC_GEN_C} $<TARGET_FILE:protoc-gen-c-validate> ${CMAKE_CURRENT_SOURCE_DIR})
-  set_tests_properties(validate validate-formats validate-plugin PROPERTIES TIMEOUT 60)
+  set_tests_properties(validate validate-formats validate-wkt validate-plugin PROPERTIES TIMEOUT 60)
 
   # a service whose messages have rules: the validators of a server and a client
   if(TARGET protobuf-c-grpc-validate)

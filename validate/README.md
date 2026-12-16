@@ -93,11 +93,12 @@ unchecked.
   `protobuf_fqn`, `protobuf_dot_fqn`, `well_known_regex`) and of `bytes` (`ip`, `ipv4`, `ipv6`, `uuid`)
 * `repeated` (`min_items`, `max_items`, `unique`, `items`), `map` (`min_pairs`,
   `max_pairs`, `keys`, `values`)
+* `Duration` and `Timestamp` (`const`, ranges, `in`, `not_in`; `lt_now`, `gt_now`, `within` read the system clock,
+  or `protobuf_c_validate_set_now()`), `Any` (`in`, `not_in`) and `FieldMask` (`const`, `in`, `not_in`)
 * nested messages are validated (with the path), `(buf.validate.oneof).required`,
   `(buf.validate.message).oneof`
 
-Not yet: CEL (`cel`, `cel_expression`; out of scope), `pattern`, `Any`/`Duration`/`Timestamp`/`FieldMask`
-rules, the `c_package` file option.
+Not yet: CEL (`cel`, `cel_expression`; out of scope), `pattern`, the `c_package` file option.
 
 ## Conformance
 
