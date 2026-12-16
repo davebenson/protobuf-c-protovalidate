@@ -109,13 +109,76 @@ ProtobufCValidateFn protobuf_c_validator_find(const ProtobufCValidatorEntry *tab
 
 /* ---- for the generated code ---- */
 
-void protobuf_c_validation_push_name(ProtobufCValidation *v, const char *name);
-void protobuf_c_validation_push_index(ProtobufCValidation *v, size_t index);
-void protobuf_c_validation_push_key_string(ProtobufCValidation *v, const char *key);
-void protobuf_c_validation_push_key_int(ProtobufCValidation *v, int64_t key);
-void protobuf_c_validation_push_key_uint(ProtobufCValidation *v, uint64_t key);
-void protobuf_c_validation_push_key_bool(ProtobufCValidation *v, int key);
-void protobuf_c_validation_pop(ProtobufCValidation *v);
+/**
+ * The path of the field that is being checked is a list of frames on the stack of the validators
+ * (nothing is allocated until a violation is recorded: then the path is made from them). A validator
+ * has a frame of its own, `enter`ed on the way in and `leave`d on the way out, whose name it sets to the
+ * field it is at; a list or a map has another for the subscript, set for each item.
+ */
+typedef enum {
+	PROTOBUF_C_FRAME_NAME,		/**< a field: `u.name` (NULL: none: a rule of the message itself) */
+	PROTOBUF_C_FRAME_INDEX,		/**< an item of a list */
+	PROTOBUF_C_FRAME_KEY_STRING,	/**< an entry of a map, by its key */
+	PROTOBUF_C_FRAME_KEY_INT,
+	PROTOBUF_C_FRAME_KEY_UINT,
+	PROTOBUF_C_FRAME_KEY_BOOL
+} ProtobufCValidationFrameKind;
+
+typedef struct ProtobufCValidationFrame ProtobufCValidationFrame;
+struct ProtobufCValidationFrame {
+	ProtobufCValidationFrame *up;	/**< private */
+	ProtobufCValidationFrameKind kind;
+	union {
+		const char *name;
+		const char *key_string;
+		uint64_t index;
+		int64_t key_int;
+		uint64_t key_uint;
+	} u;
+};
+
+/** Put `f` at the top of the stack of frames (as a name, with none set). */
+void protobuf_c_validation_enter(ProtobufCValidation *v, ProtobufCValidationFrame *f);
+/** Take `f` off, and whatever is above it (a validator that returns early does not pop its own). */
+void protobuf_c_validation_leave(ProtobufCValidation *v, const ProtobufCValidationFrame *f);
+
+static inline void
+protobuf_c_validation_frame_name(ProtobufCValidationFrame *f, const char *name)
+{
+	f->kind = PROTOBUF_C_FRAME_NAME;
+	f->u.name = name;
+}
+static inline void
+protobuf_c_validation_frame_index(ProtobufCValidationFrame *f, uint64_t index)
+{
+	f->kind = PROTOBUF_C_FRAME_INDEX;
+	f->u.index = index;
+}
+static inline void
+protobuf_c_validation_frame_key_string(ProtobufCValidationFrame *f, const char *key)
+{
+	f->kind = PROTOBUF_C_FRAME_KEY_STRING;
+	f->u.key_string = key;
+}
+static inline void
+protobuf_c_validation_frame_key_int(ProtobufCValidationFrame *f, int64_t key)
+{
+	f->kind = PROTOBUF_C_FRAME_KEY_INT;
+	f->u.key_int = key;
+}
+static inline void
+protobuf_c_validation_frame_key_uint(ProtobufCValidationFrame *f, uint64_t key)
+{
+	f->kind = PROTOBUF_C_FRAME_KEY_UINT;
+	f->u.key_uint = key;
+}
+static inline void
+protobuf_c_validation_frame_key_bool(ProtobufCValidationFrame *f, int key)
+{
+	f->kind = PROTOBUF_C_FRAME_KEY_BOOL;
+	f->u.key_int = key != 0;
+}
+
 /** Violations from now are of a map's key (`for_key`), until set to 0 again. */
 void protobuf_c_validation_set_for_key(ProtobufCValidation *v, int for_key);
 void protobuf_c_validation_set_error(ProtobufCValidation *v, const char *message);

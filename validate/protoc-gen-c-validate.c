@@ -2281,11 +2281,11 @@ static const char *
 key_push(int type)
 {
 	switch (type) {
-	case T_STRING: return "protobuf_c_validation_push_key_string(v, %s);";
-	case T_BOOL: return "protobuf_c_validation_push_key_bool(v, %s);";
+	case T_STRING: return "protobuf_c_validation_frame_key_string(&item, %s);";
+	case T_BOOL: return "protobuf_c_validation_frame_key_bool(&item, %s);";
 	case T_UINT32: case T_UINT64: case T_FIXED32: case T_FIXED64:
-		return "protobuf_c_validation_push_key_uint(v, (uint64_t) %s);";
-	default: return "protobuf_c_validation_push_key_int(v, (int64_t) %s);";
+		return "protobuf_c_validation_frame_key_uint(&item, (uint64_t) %s);";
+	default: return "protobuf_c_validation_frame_key_int(&item, (int64_t) %s);";
 	}
 }
 
@@ -2314,7 +2314,7 @@ emit_field(Str *o, const Field *fld)
 	P(o, ind, "/* %s */", fld->f->name);
 	P(o, ind, "{");
 	ind++;
-	P(o, ind, "protobuf_c_validation_push_name(v, \"%s\");", fld->f->name);
+	P(o, ind, "protobuf_c_validation_frame_name(f, \"%s\");", fld->f->name);
 	/* does the field count: explicit presence only if set; the others always (unless zero is ignored) */
 	{
 		int explicit_ = fld->pres == P_ONEOF || fld->pres == P_HAS || fld->pres == P_PTR;
@@ -2390,14 +2390,16 @@ emit_field(Str *o, const Field *fld)
 				val.msg = fld->type_msg;
 				val.en = fld->type_enum;
 				P(o, ind, "{");
+				P(o, ind + 1, "ProtobufCValidationFrame item;");
 				P(o, ind + 1, "size_t i;");
+				P(o, ind + 1, "protobuf_c_validation_enter(v, &item);");
 				P(o, ind + 1, "for (i = 0; i < m->n_%s; i++) {", fld->cname);
-				P(o, ind + 2, "protobuf_c_validation_push_index(v, i);");
+				P(o, ind + 2, "protobuf_c_validation_frame_index(&item, i);");
 				rule_prefix = "repeated.items.";
 				emit_value(o, ind + 2, fld, &val, items, 1);
 				rule_prefix = "";
-				P(o, ind + 2, "protobuf_c_validation_pop(v);");
 				P(o, ind + 1, "}");
+				P(o, ind + 1, "protobuf_c_validation_leave(v, &item);");
 				P(o, ind, "}");
 			}
 			break;
@@ -2433,7 +2435,9 @@ emit_field(Str *o, const Field *fld)
 				kv.type = fld->key->type; kv.expr = ke.p; kv.msg = NULL; kv.en = fld->key->type_enum;
 				vv.type = fld->value->type; vv.expr = ve.p; vv.msg = fld->value->type_msg; vv.en = fld->value->type_enum;
 				P(o, ind, "{");
+				P(o, ind + 1, "ProtobufCValidationFrame item;");
 				P(o, ind + 1, "size_t i;");
+				P(o, ind + 1, "protobuf_c_validation_enter(v, &item);");
 				P(o, ind + 1, "for (i = 0; i < m->n_%s; i++) {", fld->cname);
 				{
 					Str push = { 0 };
@@ -2451,8 +2455,8 @@ emit_field(Str *o, const Field *fld)
 				rule_prefix = "map.values.";
 				emit_value(o, ind + 2, fld, &vv, mr != NULL ? mr->values : NULL, 1);
 				rule_prefix = "";
-				P(o, ind + 2, "protobuf_c_validation_pop(v);");
 				P(o, ind + 1, "}");
+				P(o, ind + 1, "protobuf_c_validation_leave(v, &item);");
 				P(o, ind, "}");
 			}
 			break;
@@ -2481,7 +2485,6 @@ emit_field(Str *o, const Field *fld)
 			}
 		}
 	}
-	P(o, ind, "protobuf_c_validation_pop(v);");
 	ind--;
 	P(o, ind, "}");
 	free(set);
@@ -2683,11 +2686,16 @@ emit_message(Str *o, Msg *m)
 
 	if (mr != NULL && (mr->n_cel > 0 || mr->n_cel_expression > 0))
 		cel_unsupported(m->full_name);
-	P(o, 0, "int %s__validate(const %s *m, ProtobufCValidation *v)", m->lower, m->c_name);
+	/* `f` is the frame of this call, on its caller's stack: the name that it holds is the field being
+	 * checked. It is the wrapper's that puts it on the list of frames, and takes it off, however this
+	 * function returns. */
+	P(o, 0, "static int %s__validate_(const %s *m, ProtobufCValidation *v, ProtobufCValidationFrame *f)", m->lower, m->c_name);
 	P(o, 0, "{");
 	P(o, 1, "size_t before = protobuf_c_validation_n_violations(v);");
+	P(o, 1, "(void) f;");
 	P(o, 1, "if (m == NULL)");
 	P(o, 2, "return 0;");
+	P(o, 1, "protobuf_c_validation_frame_name(f, NULL);		/* the rules of the message itself */");
 	emit_message_oneof_rules(o, m, f, n, mr);
 	for (i = 0; i < n; i++)
 		emit_field(o, &f[i]);
@@ -2701,7 +2709,7 @@ emit_message(Str *o, Msg *m)
 			/* a oneof of the proto, not the synthetic one of a proto3 optional */
 			l = camel_to_lower(m->d->oneof_decl[k]->name);
 			P(o, 1, "if (m->%s_case == 0) {", l);
-			P(o, 2, "protobuf_c_validation_push_name(v, \"%s\");", m->d->oneof_decl[k]->name);
+			P(o, 2, "protobuf_c_validation_frame_name(f, \"%s\");", m->d->oneof_decl[k]->name);
 			str_puts(&msg, "exactly one field is required in oneof");
 			{
 				char *lit = c_literal(msg.p, strlen(msg.p));
@@ -2711,11 +2719,21 @@ emit_message(Str *o, Msg *m)
 				P(o, 2, "if (protobuf_c_validation_stopped(v)) return -1;");
 				free(lit);
 			}
-			P(o, 2, "protobuf_c_validation_pop(v);");
 			P(o, 1, "}");
 		}
 	}
 	P(o, 1, "return protobuf_c_validation_n_violations(v) == before ? 0 : -1;");
+	P(o, 0, "}");
+	P(o, 0, "");
+	P(o, 0, "int %s__validate(const %s *m, ProtobufCValidation *v)", m->lower, m->c_name);
+	P(o, 0, "{");
+	P(o, 1, "ProtobufCValidationFrame f;");
+	P(o, 1, "int rv;");
+	P(o, 0, "");
+	P(o, 1, "protobuf_c_validation_enter(v, &f);");
+	P(o, 1, "rv = %s__validate_(m, v, &f);", m->lower);
+	P(o, 1, "protobuf_c_validation_leave(v, &f);");
+	P(o, 1, "return rv;");
 	P(o, 0, "}");
 	P(o, 0, "");
 }

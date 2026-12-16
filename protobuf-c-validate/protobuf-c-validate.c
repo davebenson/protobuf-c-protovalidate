@@ -9,24 +9,11 @@
 
 #include "protobuf-c-validate.h"
 
-typedef enum { SEG_NAME, SEG_INDEX, SEG_KEY_STRING, SEG_KEY_INT, SEG_KEY_UINT, SEG_KEY_BOOL } SegKind;
-
-typedef struct {
-	SegKind kind;
-	union {
-		const char *s;
-		size_t index;
-		int64_t i;
-		uint64_t u;
-	} u;
-} Segment;
-
 struct ProtobufCValidation {
 	unsigned flags;
 	ProtobufCViolation *violations;
 	size_t n, cap;
-	Segment *path;
-	size_t depth, path_cap;
+	ProtobufCValidationFrame *top;	/* the innermost frame: they are on the stack of the validators */
 	int for_key;
 	int oom;
 	char *error;			/* the first runtime error */
@@ -66,7 +53,7 @@ protobuf_c_validation_clear(ProtobufCValidation *v)
 		free_violation(&v->violations[i]);
 	}
 	v->n = 0;
-	v->depth = 0;
+	v->top = NULL;
 	v->for_key = 0;
 	v->oom = 0;
 	free(v->error);
@@ -80,7 +67,6 @@ protobuf_c_validation_free(ProtobufCValidation *v)
 		return;
 	protobuf_c_validation_clear(v);
 	free(v->violations);
-	free(v->path);
 	free(v);
 }
 
@@ -136,87 +122,21 @@ protobuf_c_validator_find(const ProtobufCValidatorEntry *table, size_t n,
 	return NULL;
 }
 
-/* ---- the path ---- */
+/* ---- the path: frames on the stack of the validators ---- */
 
-static void
-push(ProtobufCValidation *v, SegKind kind, const Segment *seg)
+void
+protobuf_c_validation_enter(ProtobufCValidation *v, ProtobufCValidationFrame *f)
 {
-	if (v->depth == v->path_cap) {
-		size_t cap = v->path_cap ? v->path_cap * 2 : 16;
-		Segment *p = realloc(v->path, cap * sizeof(*p));
-
-		if (p == NULL) {
-			v->oom = 1;
-			v->depth++;		/* keep depth right: pop() will match */
-			return;
-		}
-		v->path = p;
-		v->path_cap = cap;
-	}
-	v->path[v->depth] = *seg;
-	v->path[v->depth].kind = kind;
-	v->depth++;
+	f->up = v->top;
+	f->kind = PROTOBUF_C_FRAME_NAME;
+	f->u.name = NULL;
+	v->top = f;
 }
 
 void
-protobuf_c_validation_push_name(ProtobufCValidation *v, const char *name)
+protobuf_c_validation_leave(ProtobufCValidation *v, const ProtobufCValidationFrame *f)
 {
-	Segment s;
-
-	s.u.s = name;
-	push(v, SEG_NAME, &s);
-}
-
-void
-protobuf_c_validation_push_index(ProtobufCValidation *v, size_t index)
-{
-	Segment s;
-
-	s.u.index = index;
-	push(v, SEG_INDEX, &s);
-}
-
-void
-protobuf_c_validation_push_key_string(ProtobufCValidation *v, const char *key)
-{
-	Segment s;
-
-	s.u.s = key != NULL ? key : "";
-	push(v, SEG_KEY_STRING, &s);
-}
-
-void
-protobuf_c_validation_push_key_int(ProtobufCValidation *v, int64_t key)
-{
-	Segment s;
-
-	s.u.i = key;
-	push(v, SEG_KEY_INT, &s);
-}
-
-void
-protobuf_c_validation_push_key_uint(ProtobufCValidation *v, uint64_t key)
-{
-	Segment s;
-
-	s.u.u = key;
-	push(v, SEG_KEY_UINT, &s);
-}
-
-void
-protobuf_c_validation_push_key_bool(ProtobufCValidation *v, int key)
-{
-	Segment s;
-
-	s.u.i = key != 0;
-	push(v, SEG_KEY_BOOL, &s);
-}
-
-void
-protobuf_c_validation_pop(ProtobufCValidation *v)
-{
-	if (v->depth > 0)
-		v->depth--;
+	v->top = f->up;			/* also drops the frames of the validator that returned early */
 }
 
 void
@@ -225,49 +145,105 @@ protobuf_c_validation_set_for_key(ProtobufCValidation *v, int for_key)
 	v->for_key = for_key;
 }
 
-/* The path as text; NULL if memory is short. */
+/* ---- violations ---- */
+
+/* The elements of the path of the frames, root first, with copies of the strings (the keys are
+ * gone when validation is over). Only for a violation: nothing is allocated before one. */
+static int
+build_path(const ProtobufCValidation *v, ProtobufCViolation *x)
+{
+	const ProtobufCValidationFrame *f;
+	size_t n = 0, i;
+
+	for (f = v->top; f != NULL; f = f->up)
+		if (f->kind != PROTOBUF_C_FRAME_NAME || f->u.name != NULL)
+			n++;
+	x->path = calloc(n ? n : 1, sizeof(*x->path));
+	if (x->path == NULL)
+		return 0;
+	x->n_path = n;
+	i = n;
+	for (f = v->top; f != NULL; f = f->up) {
+		ProtobufCPathElement *e;
+
+		if (f->kind == PROTOBUF_C_FRAME_NAME && f->u.name == NULL)
+			continue;
+		e = &x->path[--i];
+		switch (f->kind) {
+		case PROTOBUF_C_FRAME_NAME:
+			e->kind = PROTOBUF_C_PATH_NAME;
+			e->name = strdup(f->u.name);
+			if (e->name == NULL)
+				return 0;
+			break;
+		case PROTOBUF_C_FRAME_KEY_STRING:
+			e->kind = PROTOBUF_C_PATH_KEY_STRING;
+			e->name = strdup(f->u.key_string != NULL ? f->u.key_string : "");
+			if (e->name == NULL)
+				return 0;
+			break;
+		case PROTOBUF_C_FRAME_INDEX:
+			e->kind = PROTOBUF_C_PATH_INDEX;
+			e->index = f->u.index;
+			break;
+		case PROTOBUF_C_FRAME_KEY_INT:
+			e->kind = PROTOBUF_C_PATH_KEY_INT;
+			e->key_int = f->u.key_int;
+			break;
+		case PROTOBUF_C_FRAME_KEY_UINT:
+			e->kind = PROTOBUF_C_PATH_KEY_UINT;
+			e->index = f->u.key_uint;
+			break;
+		case PROTOBUF_C_FRAME_KEY_BOOL:
+			e->kind = PROTOBUF_C_PATH_KEY_BOOL;
+			e->key_int = f->u.key_int != 0;
+			break;
+		}
+	}
+	return 1;
+}
+
+/* the path as text: `name`, `a.b[2].c`, `labels["env"]` (a "\" or "\"" in a key has a "\" before it) */
 static char *
-path_string(const ProtobufCValidation *v)
+path_text(const ProtobufCViolation *x)
 {
 	size_t i, cap = 1, n = 0;
 	char *out;
 
-	if (v->depth > v->path_cap)	/* a push failed: no path to give */
-		return strdup("");
-	for (i = 0; i < v->depth; i++) {
-		const Segment *s = &v->path[i];
+	for (i = 0; i < x->n_path; i++) {
+		const ProtobufCPathElement *e = &x->path[i];
 
-		cap += s->kind == SEG_NAME ? strlen(s->u.s) + 1
-			: s->kind == SEG_KEY_STRING ? 2 * strlen(s->u.s) + 4 : 40;
+		cap += e->kind == PROTOBUF_C_PATH_NAME ? strlen(e->name) + 1
+			: e->kind == PROTOBUF_C_PATH_KEY_STRING ? 2 * strlen(e->name) + 4 : 40;
 	}
 	out = malloc(cap);
 	if (out == NULL)
 		return NULL;
-	for (i = 0; i < v->depth; i++) {
-		const Segment *s = &v->path[i];
+	for (i = 0; i < x->n_path; i++) {
+		const ProtobufCPathElement *e = &x->path[i];
 
-		switch (s->kind) {
-		case SEG_NAME:
-			n += (size_t) snprintf(out + n, cap - n, "%s%s", n > 0 ? "." : "", s->u.s);
+		switch (e->kind) {
+		case PROTOBUF_C_PATH_NAME:
+			n += (size_t) snprintf(out + n, cap - n, "%s%s", n > 0 ? "." : "", e->name);
 			break;
-		case SEG_INDEX:
-			n += (size_t) snprintf(out + n, cap - n, "[%zu]", s->u.index);
+		case PROTOBUF_C_PATH_INDEX:
+			n += (size_t) snprintf(out + n, cap - n, "[%llu]", (unsigned long long) e->index);
 			break;
-		case SEG_KEY_INT:
-			n += (size_t) snprintf(out + n, cap - n, "[%lld]", (long long) s->u.i);
+		case PROTOBUF_C_PATH_KEY_INT:
+			n += (size_t) snprintf(out + n, cap - n, "[%lld]", (long long) e->key_int);
 			break;
-		case SEG_KEY_UINT:
-			n += (size_t) snprintf(out + n, cap - n, "[%llu]", (unsigned long long) s->u.u);
+		case PROTOBUF_C_PATH_KEY_UINT:
+			n += (size_t) snprintf(out + n, cap - n, "[%llu]", (unsigned long long) e->index);
 			break;
-		case SEG_KEY_BOOL:
-			n += (size_t) snprintf(out + n, cap - n, "%s", s->u.i ? "[true]" : "[false]");
+		case PROTOBUF_C_PATH_KEY_BOOL:
+			n += (size_t) snprintf(out + n, cap - n, "%s", e->key_int ? "[true]" : "[false]");
 			break;
-		case SEG_KEY_STRING: {
+		case PROTOBUF_C_PATH_KEY_STRING: {
 			const char *c;
 
 			out[n++] = '[';
 			out[n++] = '"';
-			for (c = s->u.s; *c != 0; c++) {
+			for (c = e->name; *c != 0; c++) {
 				if (*c == '"' || *c == '\\')
 					out[n++] = '\\';
 				out[n++] = *c;
@@ -280,60 +256,6 @@ path_string(const ProtobufCValidation *v)
 	}
 	out[n] = 0;
 	return out;
-}
-
-/* ---- violations ---- */
-
-/* the path in parts, with copies of the strings (the keys are gone when validation is over) */
-static int
-copy_path(const ProtobufCValidation *v, ProtobufCViolation *x)
-{
-	size_t i;
-
-	x->path = NULL;
-	x->n_path = 0;
-	if (v->depth > v->path_cap)
-		return 1;
-	x->path = calloc(v->depth ? v->depth : 1, sizeof(*x->path));
-	if (x->path == NULL)
-		return 0;
-	for (i = 0; i < v->depth; i++) {
-		const Segment *s = &v->path[i];
-		ProtobufCPathElement *e = &x->path[i];
-
-		x->n_path = i + 1;
-		switch (s->kind) {
-		case SEG_NAME:
-			e->kind = PROTOBUF_C_PATH_NAME;
-			e->name = strdup(s->u.s);
-			if (e->name == NULL)
-				return 0;
-			break;
-		case SEG_KEY_STRING:
-			e->kind = PROTOBUF_C_PATH_KEY_STRING;
-			e->name = strdup(s->u.s);
-			if (e->name == NULL)
-				return 0;
-			break;
-		case SEG_INDEX:
-			e->kind = PROTOBUF_C_PATH_INDEX;
-			e->index = s->u.index;
-			break;
-		case SEG_KEY_INT:
-			e->kind = PROTOBUF_C_PATH_KEY_INT;
-			e->key_int = s->u.i;
-			break;
-		case SEG_KEY_UINT:
-			e->kind = PROTOBUF_C_PATH_KEY_UINT;
-			e->index = s->u.u;
-			break;
-		case SEG_KEY_BOOL:
-			e->kind = PROTOBUF_C_PATH_KEY_BOOL;
-			e->key_int = s->u.i;
-			break;
-		}
-	}
-	return 1;
 }
 
 void
@@ -355,13 +277,12 @@ protobuf_c_validation_add(ProtobufCValidation *v, const char *rule_id, const cha
 	}
 	x = &v->violations[v->n];
 	memset(x, 0, sizeof(*x));
-	x->field_path = path_string(v);
 	x->rule_id = strdup(rule_id);
 	x->rule_path = strdup(rule_path);
 	x->message = strdup(message);
 	x->for_key = v->for_key;
-	if (x->field_path == NULL || x->rule_id == NULL || x->rule_path == NULL || x->message == NULL ||
-	    !copy_path(v, x)) {
+	if (!build_path(v, x) || (x->field_path = path_text(x)) == NULL || x->rule_id == NULL ||
+	    x->rule_path == NULL || x->message == NULL) {
 		free_violation(x);
 		v->oom = 1;
 		return;
