@@ -98,7 +98,8 @@ if(PROTOBUF_C_HAS_FEATURES)
     DESTINATION ${CMAKE_INSTALL_DATADIR}/protobuf-c-protovalidate/proto/buf/validate)
   install(FILES validate/buf/validate/validate.pb-c.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/buf/validate)
-  install(FILES validate/google/protobuf/descriptor.pb-c.h
+  install(FILES validate/google/protobuf/descriptor.pb-c.h validate/google/protobuf/duration.pb-c.h
+    validate/google/protobuf/timestamp.pb-c.h validate/google/protobuf/field_mask.pb-c.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/protobuf-c-protovalidate/google/protobuf)
 endif()
 

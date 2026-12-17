@@ -50,7 +50,8 @@ dist_validateproto_DATA = validate/buf/validate/validate.proto
 validatepbcdir = $(includedir)/buf/validate
 validatepbc_HEADERS = validate/buf/validate/validate.pb-c.h
 validatedescdir = $(includedir)/protobuf-c-protovalidate/google/protobuf
-validatedesc_HEADERS = validate/google/protobuf/descriptor.pb-c.h
+validatedesc_HEADERS = validate/google/protobuf/descriptor.pb-c.h validate/google/protobuf/duration.pb-c.h \
+	validate/google/protobuf/timestamp.pb-c.h validate/google/protobuf/field_mask.pb-c.h
 EXTRA_DIST += validate/google/protobuf/duration.proto validate/google/protobuf/timestamp.proto \
 	validate/google/protobuf/field_mask.proto validate/google/protobuf/compiler/plugin.proto
 endif
