@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "protobuf-c-validate.h"
+#include "protobuf-c-protovalidate.h"
 
 static int
 is_alpha(unsigned char c)

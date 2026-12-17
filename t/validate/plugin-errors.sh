@@ -1,5 +1,5 @@
 #!/bin/sh
-# What protoc-gen-c-validate says of rules that it cannot honour: it fails (so that
+# What protoc-gen-c-protovalidate says of rules that it cannot honour: it fails (so that
 # nothing is silently not checked), with a reason, unless it is told to skip them.
 # usage: plugin-errors.sh PROTOC PROTOC-GEN-C PROTOC-GEN-C-VALIDATE SOURCE-DIR [pcre2]
 # (the last if the plugin was built with PCRE2, which is what checks the regular expressions)
@@ -9,9 +9,9 @@ trap 'rm -rf "$tmp"' EXIT
 fail=0
 
 run() {	# parameter proto
-	"$protoc" --plugin=protoc-gen-c="$pbc" --plugin=protoc-gen-c-validate="$plugin" \
+	"$protoc" --plugin=protoc-gen-c="$pbc" --plugin=protoc-gen-c-protovalidate="$plugin" \
 		-I"$src/t/validate" -I"$src/validate" --c_out="$tmp" \
-		--c-validate_out="$1:$tmp" "$2" 2>"$tmp/err"
+		--c-protovalidate_out="$1:$tmp" "$2" 2>"$tmp/err"
 }
 
 expect_fail() {	# parameter proto text
@@ -32,6 +32,6 @@ expect_fail "" bad-cel.proto "is not valid"
 expect_ok "skip_cel" bad-cel.proto
 expect_fail "" bad-mismatch.proto "not a string"
 expect_fail "frobnicate" rules.proto "unknown parameter"
-[ -f "$tmp/bad-cel.validate.pb-c.c" ] || { echo "FAIL: nothing generated with skip_cel"; fail=1; }
+[ -f "$tmp/bad-cel.protovalidate.pb-c.c" ] || { echo "FAIL: nothing generated with skip_cel"; fail=1; }
 [ $fail = 0 ] && echo "validate: plugin errors ok"
 exit $fail

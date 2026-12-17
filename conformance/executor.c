@@ -6,7 +6,7 @@
  * Unlike executors that build their types from the request's FileDescriptorSet, this one
  * has the generated code of the case protos built in (`conformance/README.md`): a case's
  * message is unpacked by the descriptor that its type name finds in `all_descriptors`, and
- * checked by the validator that protoc-gen-c-validate made for it.
+ * checked by the validator that protoc-gen-c-protovalidate made for it.
  *
  * The violations are made into buf.validate.Violation: the path of the field and the
  * path of the rule are walked in the descriptors, to give the numbers and types that
@@ -20,7 +20,7 @@
 
 #include "buf/validate/conformance/harness/harness.pb-c.h"
 #include "buf/validate/validate.pb-c.h"
-#include <protobuf-c-validate/protobuf-c-validate.h>
+#include <protobuf-c-protovalidate/protobuf-c-protovalidate.h>
 
 typedef Buf__Validate__Conformance__Harness__TestResult TestResult;
 typedef Buf__Validate__Conformance__Harness__TestConformanceResponse__ResultsEntry ResultsEntry;

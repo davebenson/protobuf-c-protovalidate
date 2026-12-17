@@ -3,7 +3,7 @@
 protovalidate's [conformance harness](https://github.com/bufbuild/protovalidate/tree/main/tools/protovalidate-conformance)
 sends an executor test cases (messages and what validating them should say) and compares
 what comes back, down to the numbers and types in the paths of the field and of the rule.
-This directory is the executor for `protoc-gen-c-validate`.
+This directory is the executor for `protoc-gen-c-protovalidate`.
 
 ```sh
 git clone https://github.com/bufbuild/protovalidate

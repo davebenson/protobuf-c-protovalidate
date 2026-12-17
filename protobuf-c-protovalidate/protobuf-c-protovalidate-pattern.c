@@ -6,9 +6,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "protobuf-c-validate.h"
+#include "protobuf-c-protovalidate.h"
 
-/* the same as the one in protobuf-c-validate-formats.c, for the callers outside it */
+/* the same as the one in protobuf-c-protovalidate-formats.c, for the callers outside it */
 int
 protobuf_c_validate_is_utf8(const char *s, size_t len)
 {

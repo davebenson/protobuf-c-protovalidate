@@ -5,7 +5,7 @@ AC_INIT([protobuf-c-protovalidate],
         [https://github.com/protobuf-c/protobuf-c/issues],
         [protobuf-c-protovalidate],
         [https://github.com/protobuf-c/protobuf-c])
-AC_CONFIG_SRCDIR([protobuf-c-validate/protobuf-c-validate.c])
+AC_CONFIG_SRCDIR([protobuf-c-protovalidate/protobuf-c-protovalidate.c])
 AC_CONFIG_AUX_DIR([build-aux])
 AC_CONFIG_MACRO_DIR([m4])
 AM_INIT_AUTOMAKE([foreign 1.11 -Wall -Wno-portability silent-rules subdir-objects])
@@ -41,25 +41,14 @@ AS_IF([test "x$with_pcre2" != xno],
 AC_SUBST([PCRE2_REQUIRES])
 AM_CONDITIONAL([WITH_PCRE2], [test "$have_pcre2" = yes])
 
-# the validators for a protobuf-c-grpc server or client
-AC_ARG_WITH([grpc], AS_HELP_STRING([--without-grpc], [do not build the validators for protobuf-c-grpc]))
-have_grpc=no
-AS_IF([test "x$with_grpc" != xno],
-      [PKG_CHECK_MODULES([PROTOBUF_C_GRPC], [libprotobuf-c-grpc], [have_grpc=yes], [have_grpc=no])])
-AM_CONDITIONAL([WITH_GRPC], [test "$have_grpc" = yes])
-
 # the tools of the tests
 AC_ARG_WITH([protoc], AS_HELP_STRING([--with-protoc=PATH], [protoc, for the tests]))
 AC_ARG_WITH([protoc-gen-c], AS_HELP_STRING([--with-protoc-gen-c=PATH], [protoc-gen-c, for the tests]))
-AC_ARG_WITH([protoc-gen-c-svc], AS_HELP_STRING([--with-protoc-gen-c-svc=PATH], [protoc-gen-c-svc, for the tests of the gRPC validators]))
 AS_IF([test "x$with_protoc" != x], [PROTOC="$with_protoc"], [AC_PATH_PROG([PROTOC], [protoc])])
 AS_IF([test "x$with_protoc_gen_c" != x], [PROTOC_GEN_C="$with_protoc_gen_c"], [AC_PATH_PROG([PROTOC_GEN_C], [protoc-gen-c])])
-AS_IF([test "x$with_protoc_gen_c_svc" != x], [PROTOC_GEN_C_SVC="$with_protoc_gen_c_svc"], [AC_PATH_PROG([PROTOC_GEN_C_SVC], [protoc-gen-c-svc])])
 AC_SUBST([PROTOC])
 AC_SUBST([PROTOC_GEN_C])
-AC_SUBST([PROTOC_GEN_C_SVC])
 AM_CONDITIONAL([BUILD_TESTS], [test -n "$PROTOC" -a -n "$PROTOC_GEN_C" -a "$have_pbc_features" = yes])
-AM_CONDITIONAL([BUILD_GRPC_TESTS], [test -n "$PROTOC" -a -n "$PROTOC_GEN_C" -a -n "$PROTOC_GEN_C_SVC" -a "$have_pbc_features" = yes -a "$have_grpc" = yes])
 
-AC_CONFIG_FILES([Makefile libprotobuf-c-validate.pc libprotobuf-c-grpc-validate.pc])
+AC_CONFIG_FILES([Makefile libprotobuf-c-protovalidate.pc])
 AC_OUTPUT

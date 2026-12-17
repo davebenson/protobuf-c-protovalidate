@@ -1,5 +1,5 @@
 /*
- * The validators that protoc-gen-c-validate makes for rules.proto, rules2.proto
+ * The validators that protoc-gen-c-protovalidate makes for rules.proto, rules2.proto
  * (proto2) and rules3.proto (an edition): a valid message, then one rule broken
  * at a time, and what is reported (the path of the field and the rule's id).
  */
@@ -9,9 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "rules.validate.pb-c.h"
-#include "rules2.validate.pb-c.h"
-#include "rules3.validate.pb-c.h"
+#include "rules.protovalidate.pb-c.h"
+#include "rules2.protovalidate.pb-c.h"
+#include "rules3.protovalidate.pb-c.h"
 
 static ProtobufCValidation *V;
 static unsigned flags;

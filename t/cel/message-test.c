@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "protobuf-c-validate/cel.h"
+#include "protobuf-c-protovalidate/cel.h"
 #include "types.pb-c.h"
 #include "types2.pb-c.h"
 

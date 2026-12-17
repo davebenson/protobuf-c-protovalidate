@@ -1,0 +1,12 @@
+prefix=@prefix@
+exec_prefix=@exec_prefix@
+libdir=@libdir@
+includedir=@includedir@
+
+Name: libprotobuf-c-protovalidate
+Description: Runtime of the validators that protoc-gen-c-protovalidate makes (protovalidate rules)
+Version: @VERSION@
+Requires: libprotobuf-c
+Requires.private: @PCRE2_REQUIRES@
+Libs: -L${libdir} -lprotobuf-c-protovalidate
+Cflags: -I${includedir} -I${includedir}/protobuf-c-protovalidate

@@ -1,7 +1,7 @@
-# CEL in libprotobuf-c-validate
+# CEL in libprotobuf-c-protovalidate
 
 An interpreter of [CEL](https://cel.dev), the Common Expression Language, for the `cel` and `cel_expression`
-rules of protovalidate and for predefined rules. Header: `<protobuf-c-validate/cel.h>`.
+rules of protovalidate and for predefined rules. Header: `<protobuf-c-protovalidate/cel.h>`.
 
 The generated code holds each rule as a static `ProtobufCCelRule` (id, message, expression); the expression is parsed
 the first time the rule runs (by whichever thread comes first) and kept, and evaluating it is a walk of its tree

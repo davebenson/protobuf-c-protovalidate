@@ -1,4 +1,4 @@
-// Messages with rules, for the tests of protoc-gen-c-validate.
+// Messages with rules, for the tests of protoc-gen-c-protovalidate.
 syntax = "proto3";
 
 package validatetest;

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "predefined.validate.pb-c.h"
+#include "predefined.protovalidate.pb-c.h"
 
 static ProtobufCValidation *V;
 

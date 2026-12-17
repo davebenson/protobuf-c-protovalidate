@@ -13,7 +13,7 @@
 #include <time.h>
 
 #include "cel-internal.h"
-#include "../protobuf-c-validate/protobuf-c-validate.h"
+#include "../protobuf-c-protovalidate/protobuf-c-protovalidate.h"
 
 #define MAX_EVAL_DEPTH 400
 

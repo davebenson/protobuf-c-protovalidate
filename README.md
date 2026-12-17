@@ -21,9 +21,8 @@ What is here:
 
 | | |
 |---|---|
-| `protoc-gen-c-validate` | the protoc plugin: for each message with rules, `int pkg__msg__validate(const T *, ProtobufCValidation *)`. No interpreter; the checks are plain C. [validate/README.md](validate/README.md) |
-| `libprotobuf-c-validate` | the runtime of the generated code (violations, field paths, helpers). Needs only protobuf-c |
-| `libprotobuf-c-grpc-validate` | validators for a [protobuf-c-grpc](https://github.com/davebenson/protobuf-c-grpc) server or client, through its validator hook: refuse a bad request with `INVALID_ARGUMENT` before the handler, and, if asked, check responses and a client's own messages |
+| `protoc-gen-c-protovalidate` | the protoc plugin: for each message with rules, `int pkg__msg__validate(const T *, ProtobufCValidation *)`. No interpreter; the checks are plain C. [validate/README.md](validate/README.md) |
+| `libprotobuf-c-protovalidate` | the runtime of the generated code (violations, field paths, helpers). Needs only protobuf-c |
 | `conformance/` | an executor for protovalidate's conformance suite. [conformance/README.md](conformance/README.md) |
 
 ## Status
@@ -55,7 +54,8 @@ never pass in full; `conformance/classify.py` sorts the failures by cause and fa
 
 ## Build
 
-Needs protobuf-c (1.5.3 for the plugin), and, for the gRPC validators, protobuf-c-grpc.
+Needs protobuf-c (1.5.3 for the plugin), and PCRE2 for `pattern` (optional). Nothing else: not protobuf-c-grpc,
+which is the one that uses this library.
 
 ```sh
 cmake -S . -B build && cmake --build build && ctest --test-dir build
@@ -63,8 +63,7 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build
 autoreconf -i && ./configure && make && make check
 ```
 
-The tests need `protoc` and `protoc-gen-c`; those of the gRPC validators also `protoc-gen-c-svc` (from
-protobuf-c-grpc). The conformance test needs a checkout of protovalidate and Go:
+The tests need `protoc` and `protoc-gen-c`. The conformance test needs a checkout of protovalidate and Go:
 `cmake -DPROTOVALIDATE_DIR=/path/to/protovalidate ...`.
 
 On macOS the programs that protoc starts (the plugin, the executor) do not get `DYLD_*` variables: link
@@ -73,16 +72,17 @@ with an rpath to protobuf-c's directory (`LDFLAGS=-Wl,-rpath,...`).
 ## Using it
 
 1. `import "buf/validate/validate.proto";` (installed in `share/protobuf-c-protovalidate/proto`) and write the rules.
-2. `protoc --c_out=. --c-validate_out=. -I. -I<share>/protobuf-c-protovalidate/proto your.proto`
-3. Call `pkg__msg__validate()`, or give the generated `<file>__validators` tables to
-   `protobuf_c_grpc_validate_factory_new()` and the factory to a server's `validator_factories`
-   ([protobuf-c-grpc-validate.h](protobuf-c-validate/protobuf-c-grpc-validate.h)).
+2. `protoc --c_out=. --c-protovalidate_out=. -I. -I<share>/protobuf-c-protovalidate/proto your.proto`
+3. Call `pkg__msg__validate()`, or, for a [protobuf-c-grpc](https://github.com/davebenson/protobuf-c-grpc) server
+   or client, give the generated `<file>__validators` tables to its `libprotobuf-c-grpc-protovalidate`
+   (`<protobuf-c-grpc/protobuf-c-grpc-protovalidate.h>`), which refuses a bad request before the handler.
 
 ## Layout
 
 ```
 validate/            the plugin, validate.proto and the .proto files it needs, with their generated C
-protobuf-c-validate/ the runtime, and the gRPC validator factory
+protobuf-c-protovalidate/ the runtime (violations, the formats, patterns, the entry points of CEL rules)
+cel/                 the CEL interpreter, in the same library
 conformance/         the conformance executor and its runner
-t/                   tests (t/validate/), with the test helpers copied from protobuf-c-grpc
+t/                   tests (t/validate/, t/cel/)
 ```

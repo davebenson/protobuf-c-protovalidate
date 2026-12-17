@@ -10,8 +10,8 @@
 
 #include <protobuf-c/protobuf-c.h>
 
-#include "../protobuf-c-validate/cel.h"
-#include "../protobuf-c-validate/protobuf-c-validate.h"
+#include "../protobuf-c-protovalidate/cel.h"
+#include "../protobuf-c-protovalidate/protobuf-c-protovalidate.h"
 
 /* ---- memory: everything of a parse, or of an evaluation, is freed together ---- */
 

@@ -1,4 +1,4 @@
-# protoc-gen-c-validate
+# protoc-gen-c-protovalidate
 
 A protoc plugin that turns the rules of [protovalidate](https://github.com/bufbuild/protovalidate)
 (`buf.validate`) into C. For each message type of a `.proto` file that has rules (or
@@ -8,14 +8,14 @@ has a message in it that does) it writes
 int foo__bar__validate(const Foo__Bar *message, ProtobufCValidation *v);
 ```
 
-into `foo.validate.pb-c.[ch]`, next to protoc-gen-c's `foo.pb-c.[ch]`, plus a table,
+into `foo.protovalidate.pb-c.[ch]`, next to protoc-gen-c's `foo.pb-c.[ch]`, plus a table,
 `foo__validators[]` / `foo__n_validators`, to find a message type's validator by its
 descriptor (`protobuf_c_validator_find`). The checks are plain C compiled in: no
 interpreter, no allocation unless something is violated.
 
 The runtime half (`ProtobufCValidation`, the violations, field paths, helpers) is
-`<protobuf-c-validate/protobuf-c-validate.h>`, the library `libprotobuf-c-validate` (it needs only
-protobuf-c; `libprotobuf-c-grpc-validate` plugs the generated validators into a gRPC server).
+`<protobuf-c-protovalidate/protobuf-c-protovalidate.h>`, the library `libprotobuf-c-protovalidate` (it needs only
+protobuf-c; protobuf-c-grpc plugs the generated validators into a gRPC server).
 
 ## Use
 
@@ -30,7 +30,7 @@ message Person {
 ```
 
 ```sh
-protoc --c_out=. --c-validate_out=. -I. -I<share>/protobuf-c-protovalidate/proto person.proto
+protoc --c_out=. --c-protovalidate_out=. -I. -I<share>/protobuf-c-protovalidate/proto person.proto
 ```
 
 ```c
@@ -48,26 +48,12 @@ apply to their `value`.
 
 ## In a gRPC server or client
 
-`libprotobuf-c-grpc-validate` makes a *validator factory* (protobuf-c-grpc-validator.h) from the
-generated tables. A server (or client) asks it, as each service is added, for a check of each method's
-messages; the library itself knows nothing of protovalidate.
+[protobuf-c-grpc](https://github.com/davebenson/protobuf-c-grpc) uses this library, if it finds it: its
+`libprotobuf-c-grpc-protovalidate` (`<protobuf-c-grpc/protobuf-c-grpc-protovalidate.h>`) makes a validator factory
+for a server or a client from the `<file>__validators` tables that this plugin generates, and refuses a request
+that breaks a rule with `INVALID_ARGUMENT` before the handler.
 
-```c
-ProtobufCValidatorTable tables[] = { { person__validators, &person__n_validators } };
-ProtobufCGrpcValidateOptions vo = PROTOBUF_C_GRPC_VALIDATE_OPTIONS_INIT;
-vo.tables = tables;  vo.n_tables = 1;
-ProtobufCGrpcValidatorFactory *f = protobuf_c_grpc_validate_factory_new(&vo);
-ProtobufCGrpcValidatorFactory *factories[] = { f };
-so.validator_factories = factories;  so.n_validator_factories = 1;   /* ProtobufCGrpcServerOptions */
-```
-
-A request that breaks a rule is answered `INVALID_ARGUMENT`, with `field: message (rule_id)` of the
-first few violations, after authentication and before the handler. By default only a server's requests
-are checked; `vo.where` adds a server's responses (a failure is `INTERNAL`: the handler's bug), and a
-client's requests (the call fails at once, nothing is sent) and responses. For a client, give the factory
-in `ProtobufCGrpcClientOptions::validator_factories`. A refused message is also a `message_error` event.
-
-Plugin parameters (`--c-validate_out=skip_cel,...:dir`, comma separated):
+Plugin parameters (`--c-protovalidate_out=skip_cel,...:dir`, comma separated):
 
 | parameter | meaning |
 |---|---|

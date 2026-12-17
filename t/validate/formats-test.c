@@ -1,5 +1,5 @@
 /*
- * The string formats (protobuf-c-validate-formats.c) against the cases of protovalidate's
+ * The string formats (protobuf-c-protovalidate-formats.c) against the cases of protovalidate's
  * conformance suite for the CEL functions isEmail, isHostname, isIp, isIpPrefix, isUri,
  * isUriRef and isHostAndPort (format-cases.h, made by tools/gen-format-cases.py), and a few
  * more of the well-known regular expressions.
@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "protobuf-c-validate/protobuf-c-validate.h"
+#include "protobuf-c-protovalidate/protobuf-c-protovalidate.h"
 
 #include "format-cases.h"
 

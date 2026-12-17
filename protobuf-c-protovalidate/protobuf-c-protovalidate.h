@@ -1,6 +1,6 @@
 /*
  * Validation of messages by the rules of protovalidate (buf.validate): what
- * the code made by protoc-gen-c-validate (validate/README.md) uses to report,
+ * the code made by protoc-gen-c-protovalidate (validate/README.md) uses to report,
  * and what a program uses to read the report.
  *
  *     // person.proto: string name = 1 [(buf.validate.field).string.min_len = 1];
@@ -91,7 +91,7 @@ int protobuf_c_validation_out_of_memory(const ProtobufCValidation *v);
 char *protobuf_c_validation_to_string(const ProtobufCValidation *v);
 
 /**
- * The function that protoc-gen-c-validate makes for a message type: adds the
+ * The function that protoc-gen-c-protovalidate makes for a message type: adds the
  * violations of `message` (and of the messages in it) to `v`, and returns 0 if
  * there are none (of this call's: `v` may have more from before), else -1.
  */

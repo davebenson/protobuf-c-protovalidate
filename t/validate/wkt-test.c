@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "wkt.validate.pb-c.h"
+#include "wkt.protovalidate.pb-c.h"
 
 #define NOW 1000000
 

@@ -1,13 +1,13 @@
 /*
  * The report of a validation, the path of the field being checked, and the
- * small functions that the code of protoc-gen-c-validate calls.
+ * small functions that the code of protoc-gen-c-protovalidate calls.
  */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "protobuf-c-validate.h"
+#include "protobuf-c-protovalidate.h"
 
 struct ProtobufCValidation {
 	unsigned flags;
