@@ -2,6 +2,8 @@ prefix=@prefix@
 exec_prefix=@exec_prefix@
 libdir=@libdir@
 includedir=@includedir@
+plugin=@bindir@/protoc-gen-c-protovalidate
+protodir=@datadir@/protobuf-c-protovalidate/proto
 
 Name: libprotobuf-c-protovalidate
 Description: Runtime of the validators that protoc-gen-c-protovalidate makes (protovalidate rules)
